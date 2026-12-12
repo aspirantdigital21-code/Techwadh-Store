@@ -21,6 +21,11 @@ import android.util.Rational
 import android.view.WindowInsets
 import android.widget.*
 import java.util.Locale
+import com.techwadh.engine.GestureAction
+import com.techwadh.engine.GestureZone
+import com.techwadh.engine.GesturePolicy
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
     private var surface: GLSurfaceView? = null
@@ -29,24 +34,119 @@ class MainActivity : Activity() {
     private var haptics=true
     private var soundEnabled=true
     private var collapsed=false
-    private var edgeTracking=false
-    private var edgeY=0f
-    private var edgeX=0f
     private var variant=0
     private var volume=90
     private val squareVariants=listOf("Classic grid","Diamond mosaic","Radial bloom","Row cascade","Twist lattice")
     private fun variants()=if(sceneId=="recursive-squares")squareVariants else com.techwadh.engine.ReactorProfile.variants.map{it.title}
-    override fun dispatchTouchEvent(event:MotionEvent):Boolean{
-        if(collapsed&&!pipMode){
-            when(event.actionMasked){
-                MotionEvent.ACTION_DOWN->{val h=window.decorView.height;edgeTracking=h>0&&event.y>=h-dp(64)&&event.pointerCount==1;edgeY=event.y;edgeX=event.x;if(edgeTracking)return true}
-                MotionEvent.ACTION_POINTER_DOWN->{if(edgeTracking){edgeTracking=false;return true}}
-                MotionEvent.ACTION_MOVE->{if(edgeTracking)return true}
-                MotionEvent.ACTION_UP->{if(edgeTracking){edgeTracking=false;if(edgeY-event.y>dp(36)&&kotlin.math.abs(event.x-edgeX)<dp(110)){collapsed=false;haptic(window.decorView);panelUpdate?.invoke(false)};return true}}
-                MotionEvent.ACTION_CANCEL->{if(edgeTracking){edgeTracking=false;return true}}
+    private lateinit var gestureSettings:FullscreenGestureSettings
+    private var gestureLayers:TextLayers?=null
+    private var gestureZone:GestureZone?=null
+    private var gestureAction=GestureAction.OFF
+    private var gestureX=0f;private var gestureY=0f
+    private var gestureTime=0L;private var gestureCanceled=false
+    private var gestureApplied=false;private var gestureMoved=false
+    private var gestureStartValue=0
+    private var volumeBar:SeekBar?=null
+    private var volumeLabel:TextView?=null
+
+    private fun togglePlayback(){
+        playing=!playing
+        if(::playButton.isInitialized)playButton.text=if(playing)"Pause" else "Play"
+        val p=playing;send{it.setPlaying(p)}
+    }
+    private fun setGestureVolume(value:Int){
+        volume=value.coerceIn(0,100)
+        volumeBar?.progress=volume;volumeLabel?.text="Sound volume · "+volume+"%"
+        getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("sound-volume",volume).apply()
+        StudioRuntime.setVolume(volume/100f)
+    }
+    private fun setGestureSpeed(value:Int){
+        val p=value.coerceIn(0,7);speedBar?.progress=p
+        val speed=(p+1)*0.25;speedText?.text="Speed "+speed+"×";send{it.setSpeed(speed)}
+    }
+    private fun capLabel(p:Int):String {
+        if(sceneId=="multiplication-reactor")return "Particle cap  ·  "+com.techwadh.engine.ReactorProfile.caps[p]
+        val n=com.techwadh.engine.RecursiveSquares.side(p)
+        return "Max depth "+p+"  ·  "+java.text.NumberFormat.getIntegerInstance().format(n*n)+" tiles"
+    }
+    private fun stepGesture(action:GestureAction,direction:Int):Boolean {
+        when(action){
+            GestureAction.OFF->return false
+            GestureAction.VOLUME->{val v=(volume+direction*10).coerceIn(0,100);if(v==volume)return false;setGestureVolume(v)}
+            GestureAction.SPEED->{val p=speedBar?.progress?:3;val v=(p+direction).coerceIn(0,7);if(p==v)return false;setGestureSpeed(v)}
+            GestureAction.CAP->{
+                val bar=parameterBar?:return false;val p=(bar.progress+direction).coerceIn(0,bar.max)
+                if(p==bar.progress)return false
+                bar.progress=p;parameterText?.text=capLabel(p)
+                val resume=playing;send{it.setDepth(p);it.setPlaying(resume)}
             }
+            GestureAction.LOOK->{val list=StudioLook.quickLooks;val i=list.indexOfFirst{it.second==look};applyLook(list[if(i<0){if(direction>0)0 else list.lastIndex}else GesturePolicy.cycle(i,direction,list.size)].second)}
+            GestureAction.PALETTE->{val list=StudioLook.palettes;val i=list.indexOf(look.first to look.second);val p=list[if(i<0){if(direction>0)0 else list.lastIndex}else GesturePolicy.cycle(i,direction,list.size)];applyLook(look.copy(first=p.first,second=p.second))}
+            GestureAction.BACKGROUND->{val list=StudioLook.backgrounds;val i=list.indexOfFirst{it.second==look.background};applyLook(look.copy(background=list[if(i<0){if(direction>0)0 else list.lastIndex}else GesturePolicy.cycle(i,direction,list.size)].second))}
+            GestureAction.MATERIAL->applyLook(look.copy(style=GesturePolicy.cycle(look.style,direction,StudioLook.styles.size)))
+            GestureAction.BACKDROP->applyLook(look.copy(backdrop=GesturePolicy.cycle(look.backdrop,direction,StudioLook.backdrops.size)))
         }
-        return super.dispatchTouchEvent(event)
+        return true
+    }
+    private fun applyContinuous(travel:Float):Boolean {
+        val magnitude=(abs(travel)-dp(24)).coerceAtLeast(0f)
+        val signed=if(travel>0)magnitude else -magnitude
+        return when(gestureAction){
+            GestureAction.VOLUME->{val value=(gestureStartValue+signed/dp(2)).roundToInt().coerceIn(0,100);if(value==volume)false else{setGestureVolume(value);true}}
+            GestureAction.SPEED->{val value=(gestureStartValue+signed/dp(36)).roundToInt().coerceIn(0,7);if(value==speedBar?.progress)false else{setGestureSpeed(value);true}}
+            else->false
+        }
+    }
+    override fun dispatchTouchEvent(event:MotionEvent):Boolean{
+        if(!collapsed||pipMode||!::gestureSettings.isInitialized){gestureZone=null;return super.dispatchTouchEvent(event)}
+        if(event.actionMasked==MotionEvent.ACTION_DOWN){
+            gestureZone=null;gestureCanceled=false;gestureApplied=false;gestureMoved=false
+            if(gestureLayers?.hitTest(event.rawX,event.rawY)==true)return super.dispatchTouchEvent(event)
+            val decor=window.decorView
+            if(decor.width<=0||decor.height<=0)return super.dispatchTouchEvent(event)
+            val zone=GesturePolicy.zone(event.x,event.y,decor.width.toFloat(),decor.height.toFloat(),dp(64).toFloat())
+            if(zone!=GestureZone.BOTTOM&&!gestureSettings.enabled)return super.dispatchTouchEvent(event)
+            gestureZone=zone;gestureAction=gestureSettings.action(zone)
+            gestureX=event.x;gestureY=event.y;gestureTime=event.eventTime
+            gestureStartValue=if(gestureAction==GestureAction.VOLUME)volume else speedBar?.progress?:3
+            return true
+        }
+        val zone=gestureZone?:return super.dispatchTouchEvent(event)
+        val dx=event.x-gestureX;val dy=event.y-gestureY
+        if(abs(dx)>dp(12)||abs(dy)>dp(12))gestureMoved=true
+        when(event.actionMasked){
+            MotionEvent.ACTION_POINTER_DOWN->{gestureCanceled=true;return true}
+            MotionEvent.ACTION_MOVE->{
+                if(!gestureCanceled&&(gestureAction==GestureAction.VOLUME||gestureAction==GestureAction.SPEED)){
+                    GesturePolicy.signedTravel(zone,dx,dy,dp(24).toFloat())?.let{if(applyContinuous(it))gestureApplied=true}
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP->{
+                gestureZone=null
+                if(gestureCanceled)return true
+                val travel=GesturePolicy.signedTravel(zone,dx,dy,dp(if(zone==GestureZone.BOTTOM)36 else 24).toFloat())
+                if(zone==GestureZone.BOTTOM){
+                    if(travel!=null){collapsed=false;haptic(window.decorView);panelUpdate?.invoke(false)}
+                    return true
+                }
+                if(travel!=null){
+                    val changed=if(gestureAction==GestureAction.VOLUME||gestureAction==GestureAction.SPEED){
+                        if(gestureApplied)applyContinuous(travel) else stepGesture(gestureAction,if(travel>0)1 else -1)
+                    }else stepGesture(gestureAction,if(travel>0)1 else -1)
+                    if(changed||gestureApplied)haptic(window.decorView)
+                }else if(!gestureMoved&&gestureSettings.tapEnabled&&GesturePolicy.tap(dx,dy,event.eventTime-gestureTime,dp(12).toFloat())){
+                    togglePlayback();haptic(window.decorView)
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL->{gestureZone=null;return true}
+            else->return true
+        }
+    }
+    @Deprecated("Back fallback for clean preview")
+    override fun onBackPressed(){
+        if(collapsed&&!pipMode){collapsed=false;panelUpdate?.invoke(false)}else super.onBackPressed()
     }
     private var pipMode=false
     private var panelUpdate:((Boolean)->Unit)?=null
@@ -108,6 +208,7 @@ class MainActivity : Activity() {
         if(Build.VERSION.SDK_INT>=30){window.setDecorFitsSystemWindows(false);window.attributes=window.attributes.apply{layoutInDisplayCutoutMode=android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS}}
         else if(Build.VERSION.SDK_INT>=28)window.attributes=window.attributes.apply{layoutInDisplayCutoutMode=android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES}
         val prefs=getSharedPreferences("studio",MODE_PRIVATE)
+        gestureSettings=FullscreenGestureSettings(prefs)
         look=StudioLook(prefs.getInt("bg",look.background),prefs.getInt("a",look.first),prefs.getInt("b",look.second),prefs.getInt("style",0).coerceIn(0,4),prefs.getInt("backdrop",1).coerceIn(0,3))
         sceneId=prefs.getString("scene","recursive-squares")?.takeIf{it=="recursive-squares"||it=="multiplication-reactor"}?:"recursive-squares"
         StudioRuntime.initialize(this,sceneId)
@@ -122,7 +223,7 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(if(sceneId=="recursive-squares")"Recursive Squares" else "Multiplication Reactor",21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B06",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B07",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(if(sceneId=="recursive-squares")"GEOMETRY / 09" else "PARTICLES / 07",10f,accent,true);info.addView(category);root.addView(info)
@@ -140,7 +241,7 @@ class MainActivity : Activity() {
             preview.addView(view,FrameLayout.LayoutParams(-1,-1));val initialVariant=variant;send{it.setLook(look);it.setVariant(initialVariant)}
         }else preview.addView(label("OpenGL ES 3.0 unavailable. Diagnostics remain available.",16f))
         val textLayers=TextLayers(this,preview,prefs,::haptic)
-        liveLayers=textLayers;textLayers.load(sceneId);textLayers.setClean(false)
+        liveLayers=textLayers;gestureLayers=textLayers;textLayers.load(sceneId);textLayers.setClean(false)
         root.addView(gpu)
         val handle=label("━━━━  Settings  ·  Swipe down to hide",13f,accent,true).apply{gravity=Gravity.CENTER;minHeight=dp(44);background=rounded(panel,12);isClickable=true;isFocusable=true}
         root.addView(handle)
@@ -192,7 +293,7 @@ class MainActivity : Activity() {
         }
         section("Play")
         val playRow=row()
-        playButton=action(playRow,if(playing)"Pause" else "Play",true){playing=!playing;playButton.text=if(playing)"Pause" else "Play";val p=playing;send{it.setPlaying(p)}}
+        playButton=action(playRow,if(playing)"Pause" else "Play",true){togglePlayback()}
         action(playRow,"Restart"){send{it.reset()}}
         action(playRow,"Diagnostics"){startActivity(Intent(this,DiagnosticsActivity::class.java))}
         fun slider(title:String,maxValue:Int,initial:Int,parameter:Boolean,changed:(Int)->String){
@@ -249,8 +350,11 @@ class MainActivity : Activity() {
         action(r2,"Palette"){choose("Scene palette",listOf("Aurora","Sunset","Lagoon","Gold","Silver","Amethyst"),-1){val p=StudioLook.palettes[it];applyLook(look.copy(first=p.first,second=p.second))}}
         action(r2,"Color A"){colorDialog("First scene color",look.first){applyLook(look.copy(first=it))}}
         action(r2,"Color B"){colorDialog("Second scene color",look.second){applyLook(look.copy(second=it))}}
+        val presetRow=row()
+        action(presetRow,"Quick looks"){choose("Complete look presets",StudioLook.quickLooks.map{it.first},StudioLook.quickLooks.indexOfFirst{it.second==look}){applyLook(StudioLook.quickLooks[it].second)}}
+        action(presetRow,"Custom BG"){colorDialog("Custom background",look.background){applyLook(look.copy(background=it))}}
         val r3=row()
-        action(r3,"Custom BG"){colorDialog("Custom background",look.background){applyLook(look.copy(background=it))}}
+        action(r3,"Background color"){colorDialog("Custom background",look.background){applyLook(look.copy(background=it))}}
         action(r3,"Reset look"){applyLook(StudioLook())}
         section("Text")
         fun editText(add:Boolean){
@@ -275,20 +379,48 @@ class MainActivity : Activity() {
         action(heads,"Live title"){textLayers.toggleLive("live-title")}
         action(heads,"Live count"){textLayers.toggleLive("live-counter")}
         section("Audio")
-        val volumeText=label("Sound volume · "+volume+"%",13f,muted);current.addView(volumeText)
-        current.addView(SeekBar(this).apply{max=100;progress=volume;contentDescription="Sound volume";progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent)
+        val volumeText=label("Sound volume · "+volume+"%",13f,muted);volumeLabel=volumeText;current.addView(volumeText)
+        val volumeSlider=SeekBar(this).apply{max=100;progress=volume;contentDescription="Sound volume";progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent)
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){if(fromUser){volume=p;volumeText.text="Sound volume · "+p+"%";prefs.edit().putInt("sound-volume",p).apply();StudioRuntime.setVolume(p/100f)}}
+                override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){if(fromUser)setGestureVolume(p)}
                 override fun onStartTrackingTouch(s:SeekBar?)=Unit
                 override fun onStopTrackingTouch(s:SeekBar?)=Unit
             })
-        })
+        }
+        volumeBar=volumeSlider;current.addView(volumeSlider)
         val audioRow=row()
         lateinit var audioButton:TextView
         audioButton=action(audioRow,if(soundEnabled)"Sound ON" else "Sound OFF"){soundEnabled=!soundEnabled;prefs.edit().putBoolean("sound",soundEnabled).apply();StudioRuntime.setSound(soundEnabled);audioButton.text=if(soundEnabled)"Sound ON" else "Sound OFF"}
         lateinit var hapButton:TextView
         hapButton=action(audioRow,if(haptics)"Haptic ON" else "Haptic OFF"){haptics=!haptics;prefs.edit().putBoolean("haptics",haptics).apply();hapButton.text=if(haptics)"Haptic ON" else "Haptic OFF"}
         section("System")
+        val gestureRow=row()
+        lateinit var gestureToggle:TextView
+        gestureToggle=action(gestureRow,if(gestureSettings.enabled)"Gestures ON" else "Gestures OFF"){
+            gestureSettings.enabled=!gestureSettings.enabled
+            gestureToggle.text=if(gestureSettings.enabled)"Gestures ON" else "Gestures OFF"
+        }
+        action(gestureRow,"Customize gestures"){
+            fun editMapping(){
+                val zones=listOf(GestureZone.LEFT,GestureZone.RIGHT,GestureZone.TOP,GestureZone.CENTER)
+                val entries=zones.map{it.title+" · "+gestureSettings.action(it).title}+listOf("Tap · "+if(gestureSettings.tapEnabled)"Play / Pause" else "Disabled","Bottom swipe up · Open settings (fixed)")
+                AlertDialog.Builder(this).setTitle("Invisible fullscreen controls")
+                    .setItems(entries.toTypedArray()){_,index->
+                        when{
+                            index<zones.size->{val zone=zones[index];val options=GestureAction.entries;choose(zone.title,options.map{it.title},options.indexOf(gestureSettings.action(zone))){gestureSettings.set(zone,options[it]);editMapping()}}
+                            index==zones.size->choose("Tap empty scene",listOf("Disabled","Play / Pause"),if(gestureSettings.tapEnabled)1 else 0){gestureSettings.tapEnabled=it==1;editMapping()}
+                            else->editMapping()
+                        }
+                    }.setNeutralButton("Reset defaults"){_,_->gestureSettings.reset();gestureToggle.text="Gestures ON";editMapping()}
+                    .setNegativeButton("Done",null).show()
+            }
+            editMapping()
+        }
+        val guide=row()
+        action(guide,"Gesture guide"){
+            val mapping=listOf(GestureZone.LEFT,GestureZone.RIGHT,GestureZone.TOP,GestureZone.CENTER).joinToString("\n"){z->z.title+" · "+gestureSettings.action(z).title}
+            AlertDialog.Builder(this).setTitle("Clean preview gestures").setMessage(mapping+"\n\nLeft/right zones: swipe up/down. Top/middle: swipe left/right. Tap empty scene for play/pause if enabled. Bottom swipe up always opens settings. Text drag and pinch take priority. No visible gesture controls in clean preview.").setPositiveButton("OK",null).show()
+        }
         val bgRow=row()
         backgroundLabel=action(bgRow,if(StudioRuntime.isBackground())"Background ON" else "Background OFF"){
             if(StudioRuntime.isBackground()){stopService(Intent(this,SimulationService::class.java));backgroundLabel?.text="Background OFF"}

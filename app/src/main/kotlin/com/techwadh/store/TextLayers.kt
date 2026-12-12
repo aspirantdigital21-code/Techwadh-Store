@@ -34,6 +34,10 @@ class TextLayers(private val context:Context,private val preview:FrameLayout,pri
     private fun display(l:Layer)=when(l.id){"live-title"->title();"live-counter"->counter.ifBlank{if(scene=="recursive-squares")"1 tile" else "6 particles"};else->l.text}
     private fun visible(id:String)=!live(id)||(clean&&prefs.getBoolean("visible-"+scene+"-"+id,true))
     init{preview.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->views.values.forEach{v->v.post{fit(v);place(v)}}}}
+    fun hitTest(rawX:Float,rawY:Float):Boolean {
+        val rect=android.graphics.Rect()
+        return views.values.any{v->v.isShown&&v.getGlobalVisibleRect(rect)&&rect.contains(rawX.toInt(),rawY.toInt())}
+    }
     fun setClean(value:Boolean){clean=value;views.forEach{(id,v)->v.visibility=if(visible(id))View.VISIBLE else View.GONE}}
     fun toggleLive(id:String){if(!live(id))return;prefs.edit().putBoolean("visible-"+scene+"-"+id,!prefs.getBoolean("visible-"+scene+"-"+id,true)).apply();setClean(clean)}
     fun setCounter(value:String){counter=value;views["live-counter"]?.let{if(it.text.toString()!=value)it.text=value}}

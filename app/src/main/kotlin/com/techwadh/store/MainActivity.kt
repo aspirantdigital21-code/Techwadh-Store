@@ -36,10 +36,32 @@ class MainActivity : Activity() {
     private fun exportScene(layers:TextLayers){
         if(exportCancel!=null)return
         if(Build.VERSION.SDK_INT<29||surface==null){Toast.makeText(this,"Export requires Android 10+ and OpenGL ES 3",Toast.LENGTH_LONG).show();return}
-        val request=SceneExporter.Request(sceneId,look,variant,parameterBar?.progress?:if(sceneId=="recursive-squares")4 else 3,((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width))
-        AlertDialog.Builder(this).setTitle("Export scene · 720p")
-            .setMessage("10 seconds · 720 × 1280 · 30 FPS · H.264\nStarts from the initial seeded scene using current design, speed, colors and text. Silent MP4 in Movies/TechWadh Store. Keep this app open while exporting.")
+        val prefs=getSharedPreferences("studio",MODE_PRIVATE)
+        val form=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(8),dp(20),dp(8))}
+        fun selector(name:String,items:List<String>,index:Int):Spinner{
+            form.addView(label(name,13f,muted))
+            val s=Spinner(this);s.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,items);s.setSelection(index.coerceIn(items.indices));form.addView(s);return s
+        }
+        val profiles=SceneExporter.profiles
+        val res=selector("Resolution / frame rate · 9:16",profiles.map{it.title},prefs.getInt("export-profile",0))
+        val codec=selector("Video codec",listOf("H.264 / AVC","H.265 / HEVC"),prefs.getInt("export-codec",0))
+        val durations=listOf(5,10,15,20,30)
+        val length=selector("Duration",durations.map{it.toString()+" seconds"},prefs.getInt("export-duration",1))
+        val audio=CheckBox(this).apply{text="Include conceptual audio";isChecked=soundEnabled;setTextColor(ink)}
+        form.addView(audio)
+        val gainLabel=label("Export sound volume · "+volume+"%",13f,muted);form.addView(gainLabel)
+        val gain=SeekBar(this).apply{max=100;progress=volume;contentDescription="Export sound volume"}
+        form.addView(gain)
+        gain.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+            override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){gainLabel.text="Export sound volume · "+p+"%"}
+            override fun onStartTrackingTouch(s:SeekBar?)=Unit
+            override fun onStopTrackingTouch(s:SeekBar?)=Unit
+        })
+        form.addView(label("Starts from initial scene. Higher resolutions are experimental. Keep app open. Voice-over is not included yet.",12f,muted))
+        AlertDialog.Builder(this).setTitle("Export MP4 · 9:16").setView(form)
             .setNegativeButton("Cancel",null).setPositiveButton("Export"){_,_->
+                prefs.edit().putInt("export-profile",res.selectedItemPosition).putInt("export-codec",codec.selectedItemPosition).putInt("export-duration",length.selectedItemPosition).apply()
+                val request=SceneExporter.Request(sceneId,look,variant,parameterBar?.progress?:if(sceneId=="recursive-squares")4 else 3,((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width),profiles[res.selectedItemPosition],durations[length.selectedItemPosition],if(codec.selectedItemPosition==0)"video/avc" else "video/hevc",audio.isChecked,gain.progress/100f)
                 if(exportCancel!=null)return@setPositiveButton
                 val cancel=java.util.concurrent.atomic.AtomicBoolean(false);exportCancel=cancel
                 val content=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(12),dp(24),dp(12))}
@@ -50,12 +72,12 @@ class MainActivity : Activity() {
                 surface?.onPause()
                 val context=applicationContext
                 Thread({
-                    val result=runCatching{SceneExporter.run(context,request,cancel){p->runOnUiThread{if(!isDestroyed&&!cancel.get()){bar.progress=p;info.text="Rendering "+p+"%"}}}}
+                    val result=runCatching{SceneExporter.run(context,request,cancel){p->runOnUiThread{if(!isDestroyed&&!cancel.get()){bar.progress=p;info.text=(if(p<82)"Rendering video " else if(p<92)"Encoding audio " else "Validating MP4 ")+p+"%"}}}}
                     runOnUiThread{
                         exportCancel=null
                         if(!isDestroyed){dialog.dismiss();if(activityStarted){surface?.onResume();send{it.resumeClock()}}
                             result.onSuccess{out->
-                                if(activityStarted)AlertDialog.Builder(this).setTitle("MP4 saved").setMessage(out.name+"\nMovies/TechWadh Store\n"+out.frames+" frames · "+out.bytes+" bytes · silent video")
+                                if(activityStarted)AlertDialog.Builder(this).setTitle("MP4 saved").setMessage(out.name+"\nMovies/TechWadh Store\n"+out.frames+" frames · "+out.bytes+" bytes · "+(if(request.audio)"AAC audio" else "silent video"))
                                     .setPositiveButton("Play"){_,_->runCatching{startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(out.uri,"video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}.onFailure{Toast.makeText(this,"Open video in Gallery",Toast.LENGTH_SHORT).show()}}
                                     .setNeutralButton("Share"){_,_->startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM,out.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Share MP4"))}.setNegativeButton("Done",null).show()
                             }.onFailure{err->if(activityStarted)AlertDialog.Builder(this).setTitle(if(cancel.get())"Export cancelled" else "Export failed").setMessage(err.message?:err.javaClass.simpleName).setPositiveButton("OK",null).show()}
@@ -256,7 +278,7 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(if(sceneId=="recursive-squares")"Recursive Squares" else "Multiplication Reactor",21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B08",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B09",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(if(sceneId=="recursive-squares")"GEOMETRY / 09" else "PARTICLES / 07",10f,accent,true);info.addView(category);root.addView(info)
@@ -428,7 +450,7 @@ class MainActivity : Activity() {
         hapButton=action(audioRow,if(haptics)"Haptic ON" else "Haptic OFF"){haptics=!haptics;prefs.edit().putBoolean("haptics",haptics).apply();hapButton.text=if(haptics)"Haptic ON" else "Haptic OFF"}
         section("System")
         val exportRow=row()
-        action(exportRow,"Export MP4 · 720p"){exportScene(textLayers)}
+        action(exportRow,"Export MP4 · 9:16"){exportScene(textLayers)}
         val gestureRow=row()
         lateinit var gestureToggle:TextView
         gestureToggle=action(gestureRow,if(gestureSettings.enabled)"Gestures ON" else "Gestures OFF"){

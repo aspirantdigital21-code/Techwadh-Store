@@ -9,6 +9,7 @@ import android.os.Environment
 import android.net.Uri
 import com.techwadh.engine.StudioSession
 import com.techwadh.engine.ExportTimeline
+import com.techwadh.engine.ConceptAudioTimeline
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CancellationException
 import java.util.UUID
@@ -19,13 +20,21 @@ import java.io.File
 
 /** Independent deterministic scene export. Never records the device screen or touches live session. */
 object SceneExporter {
-    data class Request(val scene:String,val look:StudioLook,val variant:Int,val parameter:Int,val speed:Double,val layers:TextLayers.ExportLayers)
+    data class Profile(val width:Int,val height:Int,val fps:Int){
+        val title:String get()="$width × $height · $fps FPS"
+    }
+    val profiles=listOf(Profile(720,1280,30),Profile(720,1280,60),Profile(1080,1920,30),Profile(1080,1920,60),Profile(1440,2560,30))
+    data class Request(val scene:String,val look:StudioLook,val variant:Int,val parameter:Int,val speed:Double,val layers:TextLayers.ExportLayers,
+        val profile:Profile,val seconds:Int,val mime:String,val audio:Boolean,val gain:Float)
     data class Result(val uri:Uri,val name:String,val frames:Int,val bytes:Long)
     fun run(ctx:Context,request:Request,cancel:AtomicBoolean,progress:(Int)->Unit):Result{
         check(Build.VERSION.SDK_INT>=29){"Gallery export requires Android 10+"}
-        val w=720;val h=1280;val fps=30;val mime="video/avc"
-        val timeline=ExportTimeline(fps,10);val frames=timeline.frames
+        require(request.profile in profiles&&request.mime in listOf("video/avc","video/hevc"))
+        val (w,h,fps)=request.profile;val mime=request.mime
+        val timeline=ExportTimeline(fps,request.seconds);val frames=timeline.frames
+        val audioTimeline=if(request.audio)ConceptAudioTimeline(request.seconds,request.gain) else null
         val file=File.createTempFile("scene-export-", ".mp4",ctx.cacheDir)
+        var audioFile:File?=null;var combinedFile:File?=null
         var session:StudioSession?=null;var painter:ScenePainter?=null;var overlay:ExportOverlay?=null
         fun checkCancel(){if(cancel.get())throw CancellationException("Export cancelled")}
         var codec:MediaCodec?=null;var mux:MediaMuxer?=null;var input:android.view.Surface?=null
@@ -35,6 +44,7 @@ object SceneExporter {
             val format=MediaFormat.createVideoFormat(mime,w,h).apply{
                 setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_BIT_RATE,(w.toLong()*h*fps/7).coerceIn(2_000_000L,35_000_000L).toInt());setInteger(MediaFormat.KEY_FRAME_RATE,fps);setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES,0)
             }
             val c=MediaCodec.createEncoderByType(mime);codec=c
             c.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -72,10 +82,10 @@ object SceneExporter {
             repeat(frames){i->
                 checkCancel();drain(0)
                 if(i>0)s.advanceOffline(timeline.ticksPerFrame)
-                val frame=s.snapshot();p.draw(frame,w,h,request.look,request.variant);o.draw(frame,i)
+                val frame=s.snapshot();audioTimeline?.observe(frame,timeline.timestampNs(i));p.draw(frame,w,h,request.look,request.variant);o.draw(frame,i)
                 check(G.glGetError()==G.GL_NO_ERROR){"OpenGL export error"}
                 check(EGLExt.eglPresentationTimeANDROID(display,surface,timeline.timestampNs(i)));check(E.eglSwapBuffers(display,surface));drain(0)
-                if(i%10==0)progress(i*100/frames)
+                if(i%10==0)progress(i*80/frames)
             }
             c.signalEndOfInputStream()
             val deadline=System.nanoTime()+10_000_000_000L
@@ -92,18 +102,34 @@ object SceneExporter {
                 check(samples==frames){"MP4 sample count "+samples}
                 check(kotlin.math.abs(previous-timeline.timestampNs(frames-1)/1000L)<=40_000L){"Unexpected video duration"}
             } finally {e.release()}
+            // Release GPU/codec before opening audio encoder or decoder.
+            o.close();overlay=null;p.close();painter=null
+            E.eglMakeCurrent(display,E.EGL_NO_SURFACE,E.EGL_NO_SURFACE,E.EGL_NO_CONTEXT)
+            E.eglDestroySurface(display,surface);surface=E.EGL_NO_SURFACE
+            E.eglDestroyContext(display,context);context=E.EGL_NO_CONTEXT
+            E.eglTerminate(display);display=E.EGL_NO_DISPLAY;E.eglReleaseThread()
+            c.stop();codecStarted=false;c.release();codec=null;ins.release();input=null
+            progress(82)
+            val output=if(audioTimeline!=null){
+                val af=File.createTempFile("scene-audio-", ".mp4",ctx.cacheDir);audioFile=af
+                ExportAudio.encode(audioTimeline.pcm(),audioTimeline.sampleRate,af,::checkCancel)
+                progress(92)
+                val cf=File.createTempFile("scene-av-", ".mp4",ctx.cacheDir);combinedFile=cf
+                ExportAudio.combine(file,af,cf,::checkCancel);cf
+            }else file
+            ExportAudio.validate(output,request.audio,request.seconds)
             val retriever=MediaMetadataRetriever()
-            try{retriever.setDataSource(file.absolutePath);val bitmap=retriever.getFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);checkNotNull(bitmap){"Cannot decode first frame"};bitmap.recycle()}finally{retriever.release()}
+            try{retriever.setDataSource(output.absolutePath);val bitmap=retriever.getFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);checkNotNull(bitmap){"Cannot decode first frame"};bitmap.recycle()}finally{retriever.release()}
             checkCancel()
             val name="TechWadh-"+request.scene+"-"+UUID.randomUUID().toString().take(8)+".mp4"
-            val bytes=file.length();check(bytes>0)
-            val uri=publish(ctx,file,name,cancel)
+            val bytes=output.length();check(bytes>0)
+            val uri=publish(ctx,output,name,cancel)
             progress(100);return Result(uri,name,frames,bytes)
         } finally {
             if(display!=E.EGL_NO_DISPLAY&&context!=E.EGL_NO_CONTEXT&&surface!=E.EGL_NO_SURFACE){runCatching{overlay?.close()};runCatching{painter?.close()}}
             runCatching{session?.close()}
             if(display!=E.EGL_NO_DISPLAY){E.eglMakeCurrent(display,E.EGL_NO_SURFACE,E.EGL_NO_SURFACE,E.EGL_NO_CONTEXT);if(surface!=E.EGL_NO_SURFACE)E.eglDestroySurface(display,surface);if(context!=E.EGL_NO_CONTEXT)E.eglDestroyContext(display,context);E.eglTerminate(display);E.eglReleaseThread()}
-            if(started)runCatching{mux?.stop()};runCatching{mux?.release()};if(codecStarted)runCatching{codec?.stop()};runCatching{codec?.release()};runCatching{input?.release()};file.delete()
+            if(started)runCatching{mux?.stop()};runCatching{mux?.release()};if(codecStarted)runCatching{codec?.stop()};runCatching{codec?.release()};runCatching{input?.release()};file.delete();audioFile?.delete();combinedFile?.delete()
         }
     }
     @android.annotation.TargetApi(29)

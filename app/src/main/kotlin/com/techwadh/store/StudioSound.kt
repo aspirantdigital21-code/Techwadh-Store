@@ -11,7 +11,7 @@ import android.os.SystemClock
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.*
+import com.techwadh.engine.ConceptAudio
 
 /** Original synthesized, event-driven SFX. No samples from reference clips. */
 class StudioSound(context:Context) {
@@ -53,7 +53,7 @@ class StudioSound(context:Context) {
             val now=SystemClock.elapsedRealtime()
             if(!enabled||!active||!focus||now-last<85)return@post
             val id=ids[if(impact)1 else 0]
-            if(id in loaded){last=now;val rate=if(impact)0.85f+index.coerceIn(1,4)*0.08f else 0.8f+index.coerceIn(0,4)*0.13f
+            if(id in loaded){last=now;val rate=ConceptAudio.rate(index,impact)
                 val gain=volume.coerceIn(0f,1f);if(gain>0f)pool.play(id,gain,gain,1,0,rate)}
         }
     }
@@ -63,10 +63,7 @@ class StudioSound(context:Context) {
         fun tag(s:String){b.put(s.toByteArray(Charsets.US_ASCII))}
         tag("RIFF");b.putInt(36+n*2);tag("WAVE");tag("fmt ");b.putInt(16);b.putShort(1);b.putShort(1);b.putInt(hz);b.putInt(hz*2);b.putShort(2);b.putShort(16);tag("data");b.putInt(n*2)
         for(i in 0 until n){
-            val t=i.toDouble()/hz;val a=min(1.0,t/0.004)*exp(-t*(if(impact)48 else 16))
-            val f=if(impact)310.0 else 620.0
-            val wave=sin(2*PI*f*t)+0.27*sin(2*PI*f*2.41*t)
-            b.putShort((wave*a*22000).toInt().coerceIn(-32767,32767).toShort())
+            b.putShort(ConceptAudio.sample(i.toDouble()/hz,impact).toShort())
         }
         return b.array()
     }

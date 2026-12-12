@@ -1,0 +1,122 @@
+package com.techwadh.store
+
+import android.media.*
+import android.os.Build
+import android.content.Context
+import android.content.ContentValues
+import android.provider.MediaStore
+import android.os.Environment
+import android.net.Uri
+import com.techwadh.engine.StudioSession
+import com.techwadh.engine.ExportTimeline
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.CancellationException
+import java.util.UUID
+import android.opengl.EGL14 as E
+import android.opengl.EGLExt
+import android.opengl.GLES30 as G
+import java.io.File
+
+/** Independent deterministic scene export. Never records the device screen or touches live session. */
+object SceneExporter {
+    data class Request(val scene:String,val look:StudioLook,val variant:Int,val parameter:Int,val speed:Double,val layers:TextLayers.ExportLayers)
+    data class Result(val uri:Uri,val name:String,val frames:Int,val bytes:Long)
+    fun run(ctx:Context,request:Request,cancel:AtomicBoolean,progress:(Int)->Unit):Result{
+        check(Build.VERSION.SDK_INT>=29){"Gallery export requires Android 10+"}
+        val w=720;val h=1280;val fps=30;val mime="video/avc"
+        val timeline=ExportTimeline(fps,10);val frames=timeline.frames
+        val file=File.createTempFile("scene-export-", ".mp4",ctx.cacheDir)
+        var session:StudioSession?=null;var painter:ScenePainter?=null;var overlay:ExportOverlay?=null
+        fun checkCancel(){if(cancel.get())throw CancellationException("Export cancelled")}
+        var codec:MediaCodec?=null;var mux:MediaMuxer?=null;var input:android.view.Surface?=null
+        var display=E.EGL_NO_DISPLAY;var context=E.EGL_NO_CONTEXT;var surface=E.EGL_NO_SURFACE
+        var started=false;var codecStarted=false;var track=-1;var written=0;var eos=false
+        try {
+            val format=MediaFormat.createVideoFormat(mime,w,h).apply{
+                setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE,(w.toLong()*h*fps/7).coerceIn(2_000_000L,35_000_000L).toInt());setInteger(MediaFormat.KEY_FRAME_RATE,fps);setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
+            }
+            val c=MediaCodec.createEncoderByType(mime);codec=c
+            c.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val ins=c.createInputSurface();input=ins;c.start();codecStarted=true
+            val m=MediaMuxer(file.absolutePath,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);mux=m
+            display=E.eglGetDisplay(E.EGL_DEFAULT_DISPLAY);check(display!=E.EGL_NO_DISPLAY)
+            check(E.eglInitialize(display,IntArray(1),0,IntArray(1),0))
+            val configs=arrayOfNulls<android.opengl.EGLConfig>(1);val count=IntArray(1)
+            val attrs=intArrayOf(E.EGL_RED_SIZE,8,E.EGL_GREEN_SIZE,8,E.EGL_BLUE_SIZE,8,E.EGL_RENDERABLE_TYPE,0x40,E.EGL_SURFACE_TYPE,E.EGL_WINDOW_BIT,0x3142,1,E.EGL_NONE)
+            check(E.eglChooseConfig(display,attrs,0,configs,0,1,count,0)&&count[0]>0)
+            val cfg=checkNotNull(configs[0])
+            context=E.eglCreateContext(display,cfg,E.EGL_NO_CONTEXT,intArrayOf(E.EGL_CONTEXT_CLIENT_VERSION,3,E.EGL_NONE),0);check(context!=E.EGL_NO_CONTEXT)
+            surface=E.eglCreateWindowSurface(display,cfg,ins,intArrayOf(E.EGL_NONE),0);check(surface!=E.EGL_NO_SURFACE)
+            check(E.eglMakeCurrent(display,surface,surface,context))
+            val s=StudioSession(request.scene);session=s;s.configureExport(request.parameter,request.variant,request.speed)
+            val p=ScenePainter();painter=p;p.initialize()
+            val o=ExportOverlay(w,h,request.layers);overlay=o;o.initialize()
+            val info=MediaCodec.BufferInfo()
+            fun drain(wait:Long) {
+                while(!eos){
+                    checkCancel()
+                    val i=c.dequeueOutputBuffer(info,wait)
+                    if(i==MediaCodec.INFO_TRY_AGAIN_LATER)return
+                    if(i==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){check(!started);track=m.addTrack(c.outputFormat);m.start();started=true}
+                    else if(i>=0){
+                        try {
+                            if(info.size>0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG==0){
+                                check(started);val data=checkNotNull(c.getOutputBuffer(i));data.position(info.offset);data.limit(info.offset+info.size);m.writeSampleData(track,data,info);written++
+                            }
+                            eos=info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0
+                        } finally { c.releaseOutputBuffer(i,false) }
+                    }
+                }
+            }
+            repeat(frames){i->
+                checkCancel();drain(0)
+                if(i>0)s.advanceOffline(timeline.ticksPerFrame)
+                val frame=s.snapshot();p.draw(frame,w,h,request.look,request.variant);o.draw(frame,i)
+                check(G.glGetError()==G.GL_NO_ERROR){"OpenGL export error"}
+                check(EGLExt.eglPresentationTimeANDROID(display,surface,timeline.timestampNs(i)));check(E.eglSwapBuffers(display,surface));drain(0)
+                if(i%10==0)progress(i*100/frames)
+            }
+            c.signalEndOfInputStream()
+            val deadline=System.nanoTime()+10_000_000_000L
+            while(!eos && System.nanoTime()<deadline)drain(10_000)
+            check(eos && written==frames){"EOS or frame count: "+written+"/"+frames}
+            m.stop();started=false;m.release();mux=null
+            val e=MediaExtractor()
+            try {
+                e.setDataSource(file.absolutePath);check(e.trackCount==1)
+                val f=e.getTrackFormat(0);check(f.getString(MediaFormat.KEY_MIME)==mime)
+                check(f.getInteger(MediaFormat.KEY_WIDTH)==w && f.getInteger(MediaFormat.KEY_HEIGHT)==h)
+                e.selectTrack(0);var samples=0;var previous=-1L
+                while(e.sampleTime>=0){check(e.sampleTime>previous){"Non-increasing video timestamps"};previous=e.sampleTime;samples++;if(!e.advance())break}
+                check(samples==frames){"MP4 sample count "+samples}
+                check(kotlin.math.abs(previous-timeline.timestampNs(frames-1)/1000L)<=40_000L){"Unexpected video duration"}
+            } finally {e.release()}
+            val retriever=MediaMetadataRetriever()
+            try{retriever.setDataSource(file.absolutePath);val bitmap=retriever.getFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);checkNotNull(bitmap){"Cannot decode first frame"};bitmap.recycle()}finally{retriever.release()}
+            checkCancel()
+            val name="TechWadh-"+request.scene+"-"+UUID.randomUUID().toString().take(8)+".mp4"
+            val bytes=file.length();check(bytes>0)
+            val uri=publish(ctx,file,name,cancel)
+            progress(100);return Result(uri,name,frames,bytes)
+        } finally {
+            if(display!=E.EGL_NO_DISPLAY&&context!=E.EGL_NO_CONTEXT&&surface!=E.EGL_NO_SURFACE){runCatching{overlay?.close()};runCatching{painter?.close()}}
+            runCatching{session?.close()}
+            if(display!=E.EGL_NO_DISPLAY){E.eglMakeCurrent(display,E.EGL_NO_SURFACE,E.EGL_NO_SURFACE,E.EGL_NO_CONTEXT);if(surface!=E.EGL_NO_SURFACE)E.eglDestroySurface(display,surface);if(context!=E.EGL_NO_CONTEXT)E.eglDestroyContext(display,context);E.eglTerminate(display);E.eglReleaseThread()}
+            if(started)runCatching{mux?.stop()};runCatching{mux?.release()};if(codecStarted)runCatching{codec?.stop()};runCatching{codec?.release()};runCatching{input?.release()};file.delete()
+        }
+    }
+    @android.annotation.TargetApi(29)
+    private fun publish(ctx:Context,file:File,name:String,cancel:AtomicBoolean):Uri{
+        val resolver=ctx.contentResolver
+        val values=ContentValues().apply{put(MediaStore.Video.Media.DISPLAY_NAME,name);put(MediaStore.Video.Media.MIME_TYPE,"video/mp4");put(MediaStore.Video.Media.RELATIVE_PATH,Environment.DIRECTORY_MOVIES+"/TechWadh Store");put(MediaStore.Video.Media.IS_PENDING,1)}
+        val uri=checkNotNull(resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,values)){"Cannot create gallery entry"}
+        try{
+            val out=checkNotNull(resolver.openOutputStream(uri,"w"))
+            file.inputStream().use{input->out.use{output->val buffer=ByteArray(65536);while(true){if(cancel.get())throw CancellationException("Export cancelled");val n=input.read(buffer);if(n<0)break;output.write(buffer,0,n)}}}
+            if(cancel.get())throw CancellationException("Export cancelled")
+            check(resolver.update(uri,ContentValues().apply{put(MediaStore.Video.Media.IS_PENDING,0)},null,null)==1){"Gallery publication failed"}
+            return uri
+        }catch(e:Throwable){resolver.delete(uri,null,null);throw e}
+    }
+}

@@ -31,6 +31,39 @@ class MainActivity : Activity() {
     private var surface: GLSurfaceView? = null
     private var renderer: SquaresRenderer? = null
     private var playing=true
+    private var exportCancel:java.util.concurrent.atomic.AtomicBoolean?=null
+    private var activityStarted=false
+    private fun exportScene(layers:TextLayers){
+        if(exportCancel!=null)return
+        if(Build.VERSION.SDK_INT<29||surface==null){Toast.makeText(this,"Export requires Android 10+ and OpenGL ES 3",Toast.LENGTH_LONG).show();return}
+        val request=SceneExporter.Request(sceneId,look,variant,parameterBar?.progress?:if(sceneId=="recursive-squares")4 else 3,((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width))
+        AlertDialog.Builder(this).setTitle("Export scene · 720p")
+            .setMessage("10 seconds · 720 × 1280 · 30 FPS · H.264\nStarts from the initial seeded scene using current design, speed, colors and text. Silent MP4 in Movies/TechWadh Store. Keep this app open while exporting.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Export"){_,_->
+                if(exportCancel!=null)return@setPositiveButton
+                val cancel=java.util.concurrent.atomic.AtomicBoolean(false);exportCancel=cancel
+                val content=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(12),dp(24),dp(12))}
+                val info=label("Rendering 0%",15f);content.addView(info)
+                val bar=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100};content.addView(bar,LinearLayout.LayoutParams(-1,-2))
+                val dialog=AlertDialog.Builder(this).setTitle("Exporting scene").setView(content).setCancelable(false).setNegativeButton("Cancel",null).create()
+                dialog.show();dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener{cancel.set(true);info.text="Cancelling…";it.isEnabled=false}
+                surface?.onPause()
+                val context=applicationContext
+                Thread({
+                    val result=runCatching{SceneExporter.run(context,request,cancel){p->runOnUiThread{if(!isDestroyed&&!cancel.get()){bar.progress=p;info.text="Rendering "+p+"%"}}}}
+                    runOnUiThread{
+                        exportCancel=null
+                        if(!isDestroyed){dialog.dismiss();if(activityStarted){surface?.onResume();send{it.resumeClock()}}
+                            result.onSuccess{out->
+                                if(activityStarted)AlertDialog.Builder(this).setTitle("MP4 saved").setMessage(out.name+"\nMovies/TechWadh Store\n"+out.frames+" frames · "+out.bytes+" bytes · silent video")
+                                    .setPositiveButton("Play"){_,_->runCatching{startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(out.uri,"video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}.onFailure{Toast.makeText(this,"Open video in Gallery",Toast.LENGTH_SHORT).show()}}
+                                    .setNeutralButton("Share"){_,_->startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM,out.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Share MP4"))}.setNegativeButton("Done",null).show()
+                            }.onFailure{err->if(activityStarted)AlertDialog.Builder(this).setTitle(if(cancel.get())"Export cancelled" else "Export failed").setMessage(err.message?:err.javaClass.simpleName).setPositiveButton("OK",null).show()}
+                        }
+                    }
+                },"SceneExport").start()
+            }.show()
+    }
     private var haptics=true
     private var soundEnabled=true
     private var collapsed=false
@@ -223,7 +256,7 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(if(sceneId=="recursive-squares")"Recursive Squares" else "Multiplication Reactor",21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B07",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B08",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(if(sceneId=="recursive-squares")"GEOMETRY / 09" else "PARTICLES / 07",10f,accent,true);info.addView(category);root.addView(info)
@@ -394,6 +427,8 @@ class MainActivity : Activity() {
         lateinit var hapButton:TextView
         hapButton=action(audioRow,if(haptics)"Haptic ON" else "Haptic OFF"){haptics=!haptics;prefs.edit().putBoolean("haptics",haptics).apply();hapButton.text=if(haptics)"Haptic ON" else "Haptic OFF"}
         section("System")
+        val exportRow=row()
+        action(exportRow,"Export MP4 · 720p"){exportScene(textLayers)}
         val gestureRow=row()
         lateinit var gestureToggle:TextView
         gestureToggle=action(gestureRow,if(gestureSettings.enabled)"Gestures ON" else "Gestures OFF"){
@@ -444,6 +479,7 @@ class MainActivity : Activity() {
         showTab("Play")
         applyLook(look)
     }
-    override fun onStart(){super.onStart();StudioRuntime.setVisible(true);surface?.onResume();send{it.resumeClock()};backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}
-    override fun onStop(){surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
+    override fun onStart(){super.onStart();activityStarted=true;StudioRuntime.setVisible(true);if(exportCancel==null){surface?.onResume();send{it.resumeClock()}};backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}
+    override fun onStop(){activityStarted=false;exportCancel?.set(true);surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
+    override fun onDestroy(){exportCancel?.set(true);super.onDestroy()}
 }

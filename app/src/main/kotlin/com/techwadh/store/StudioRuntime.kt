@@ -9,6 +9,7 @@ object StudioRuntime {
     private var session:StudioSession?=null
     private var visible=false
     private var background=false
+    private var soundSuppressed=false
     private var sound:StudioSound?=null
     private var lastDepth=-1
     private var lastHits=-1L
@@ -25,7 +26,8 @@ object StudioRuntime {
     @Synchronized fun setSound(value:Boolean){sound?.enabled=value;updateAudio()}
     @Synchronized fun setVolume(value:Float){sound?.volume=value.coerceIn(0f,1f)}
     @Synchronized fun variant(value:Int){session?.variant(value);lastDepth=-1;lastHits=-1}
-    private fun updateAudio(){sound?.active=visible||background}
+    @Synchronized fun suppressSound(value:Boolean){soundSuppressed=value;updateAudio()}
+    private fun updateAudio(){sound?.active=(visible||background)&&!soundSuppressed}
     @Synchronized fun play(value:Boolean){session?.playing=value}
     @Synchronized fun speed(value:Double){session?.speed=value}
     @Synchronized fun parameter(value:Int){session?.parameter(value);parameter=value;lastDepth=-1;lastHits=-1}

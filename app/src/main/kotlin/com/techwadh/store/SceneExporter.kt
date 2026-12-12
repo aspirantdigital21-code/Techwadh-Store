@@ -10,6 +10,7 @@ import android.net.Uri
 import com.techwadh.engine.StudioSession
 import com.techwadh.engine.ExportTimeline
 import com.techwadh.engine.ConceptAudioTimeline
+import com.techwadh.engine.VoiceMix
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CancellationException
 import java.util.UUID
@@ -25,7 +26,10 @@ object SceneExporter {
     }
     val profiles=listOf(Profile(720,1280,30),Profile(720,1280,60),Profile(1080,1920,30),Profile(1080,1920,60),Profile(1440,2560,30))
     data class Request(val scene:String,val look:StudioLook,val variant:Int,val parameter:Int,val speed:Double,val layers:TextLayers.ExportLayers,
-        val profile:Profile,val seconds:Int,val mime:String,val audio:Boolean,val gain:Float)
+        val profile:Profile,val seconds:Int,val mime:String,val audio:Boolean,val gain:Float,
+        val voice:ShortArray?=null,val voiceGain:Float=1f,val voiceOffsetMs:Int=0,val duck:Boolean=true){
+        val hasAudio:Boolean get()=audio||voice!=null
+    }
     data class Result(val uri:Uri,val name:String,val frames:Int,val bytes:Long)
     fun run(ctx:Context,request:Request,cancel:AtomicBoolean,progress:(Int)->Unit):Result{
         check(Build.VERSION.SDK_INT>=29){"Gallery export requires Android 10+"}
@@ -110,14 +114,16 @@ object SceneExporter {
             E.eglTerminate(display);display=E.EGL_NO_DISPLAY;E.eglReleaseThread()
             c.stop();codecStarted=false;c.release();codec=null;ins.release();input=null
             progress(82)
-            val output=if(audioTimeline!=null){
+            val output=if(request.hasAudio){
                 val af=File.createTempFile("scene-audio-", ".mp4",ctx.cacheDir);audioFile=af
-                ExportAudio.encode(audioTimeline.pcm(),audioTimeline.sampleRate,af,::checkCancel)
+                val sfx=audioTimeline?.pcm()?:ShortArray(request.seconds*VoiceMix.RATE)
+                val pcm=request.voice?.let{VoiceMix.mix(sfx,it,request.voiceOffsetMs,request.voiceGain,request.duck)}?:sfx
+                ExportAudio.encode(pcm,VoiceMix.RATE,af,::checkCancel)
                 progress(92)
                 val cf=File.createTempFile("scene-av-", ".mp4",ctx.cacheDir);combinedFile=cf
                 ExportAudio.combine(file,af,cf,::checkCancel);cf
             }else file
-            ExportAudio.validate(output,request.audio,request.seconds)
+            ExportAudio.validate(output,request.hasAudio,request.seconds)
             val retriever=MediaMetadataRetriever()
             try{retriever.setDataSource(output.absolutePath);val bitmap=retriever.getFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);checkNotNull(bitmap){"Cannot decode first frame"};bitmap.recycle()}finally{retriever.release()}
             checkCancel()

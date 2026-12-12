@@ -19,3 +19,6 @@
 | 15 | Shape Labyrinth | Can Any Shape Reach the Center; rotating ring gaps, different shapes | shape-specific collision/gap rules, success condition, reset |
 | 16 | Cube Continuum | Satisfying Cube Roll and Fit; colored tiled surfaces, rotating cube and cavities | coordinated pivot rotation and exact closed-loop transforms |
 All require unique visual direction, play controls, deterministic seed where useful, parameter schema, lifecycle and export compatibility. Original handoff broad labels retained; visual references do not establish exact mechanics. Scientific and music claims must be independently checked.
+
+## Implementation milestone
+09 Recursive Squares: initial source implemented in engine-core/RecursiveSquares.kt and app/SquaresRenderer.kt. Counts 1/9/81/729/6561, reversible subdividing animation, palette and interactive control; original rules. Unit tests written, CI/device status in TEST_REPORT.md. Other 15 concepts remain planned.

@@ -19,3 +19,7 @@
 
 ## Build-1 internal validation result
 Run https://github.com/aspirantdigital21-code/Techwadh-Store/actions/runs/49000004015 (source a822d6134e20a6f78a3a700b411cbaac7191a7f5) completed SUCCESS. Actual logs show :engine-core:test, :app:compileReleaseKotlin, :app:assembleRelease, :app:lintRelease and BUILD SUCCESSFUL in 1m 47s; 53 actionable tasks executed. This verifies unsigned internal packaging, not the signed release or physical behavior. Seven tests are present (three clock, four scene); execution task passed. Documentation-only changes follow; signing, Termux provisioning/verification, shader runtime, device launch remain pending. Next action: owner uses pinned provision script locally, makes secure backup, and dispatches signed-release.yml build_number=1. Do not regenerate key on retry.
+
+## Automatic permanent signing password
+- Replaced manual signing password prompts with generated persistent 256-bit password and retry-safe identity reuse.
+- Added isolated real-keytool/mock-GitHub integration regression test and CI step. Actual production provisioning still pending.

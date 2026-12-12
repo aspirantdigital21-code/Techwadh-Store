@@ -26,3 +26,6 @@ Scene source commit 4864196a; release infrastructure a822d613. Foundation run 48
 
 ## Build-1 internal validation result
 Run https://github.com/aspirantdigital21-code/Techwadh-Store/actions/runs/49000004015 (source a822d6134e20a6f78a3a700b411cbaac7191a7f5) completed SUCCESS. Actual logs show :engine-core:test, :app:compileReleaseKotlin, :app:assembleRelease, :app:lintRelease and BUILD SUCCESSFUL in 1m 47s; 53 actionable tasks executed. This verifies unsigned internal packaging, not the signed release or physical behavior. Seven tests are present (three clock, four scene); execution task passed. Documentation-only changes follow; signing, Termux provisioning/verification, shader runtime, device launch remain pending. Next action: owner uses pinned provision script locally, makes secure backup, and dispatches signed-release.yml build_number=1. Do not regenerate key on retry.
+
+## Automatic password regression
+Added real-keytool/mock-GitHub test for first generation, backup gate, idempotent retry, no password in logs, pin mismatch and missing-key rejection. CI result to be checked against exact commit; production GitHub secret writes and actual APK signing not tested until user authorizes Termux.

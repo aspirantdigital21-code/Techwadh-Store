@@ -104,3 +104,25 @@ bash "$TMP" "$BUILD" "$RUN" "$REF"
 
 ## Build-1 device delivery incident — 2026-12-12
 Owner screenshot: exact signed run 49001654303 succeeded; original Termux installer reached `APK signer mismatch` and stopped before installation. Since the old script had already completed checksum, release metadata and apksigner exit-status checks, the leading hypothesis is CLI output format incompatibility, not proven wrong signing key. SDK 35 reports `Signer #1 certificate SHA-256 digest:`; newer SDK 37 can use `V2 Signer:` / `V3.0 Signer:` (Termux package currently based on 37; exact owner version/output pending). Updated self-contained installer recognizes these forms, requires all recognized certificate digests to match the existing independent local pin, rejects unknown/duplicate/multiple/rotation reports, retains actual cryptographic verification and all other gates, prints raw public report on rejection. No signing key, pin, APK or build number changed. Same Build-1 release can be retried with the updated helper pinned separately from the release source commit. Added parser regression fixtures. Actual device retry pending. References: https://github.com/termux/termux-packages/blob/master/packages/apksigner/build.sh and https://h5.2113.net/guides/verify-apk-signature.html .
+
+### Build-1 corrected delivery command (supersedes previous helper)
+Keep release REF b9c510b3b6fc2906a60d050584ef85a9a54f48cd and run 49001654303. Helper revision dc269d14d188e1efab1839fdfce6e0aa4d19c3a8, blob eae5b82bddee08222cae4d9707a9c04c623bd5a6. Fetch the helper using its own immutable revision, not the release REF. No new APK, no key rotation. Retry command:
+```bash
+(
+set -Eeuo pipefail
+trap 'echo "Verification failed. Installation stopped."' ERR
+REPO="aspirantdigital21-code/Techwadh-Store"
+BUILD=1
+RUN=49001654303
+REF="b9c510b3b6fc2906a60d050584ef85a9a54f48cd"
+HELPER="dc269d14d188e1efab1839fdfce6e0aa4d19c3a8"
+gh run watch "$RUN" --repo "$REPO" --exit-status
+TMP="$(mktemp)"
+trap 'rm -f "$TMP"' EXIT
+gh api "repos/$REPO/contents/tools/termux/install-build.sh?ref=$HELPER" --jq .content | base64 -d > "$TMP"
+test "$(git hash-object "$TMP")" = "eae5b82bddee08222cae4d9707a9c04c623bd5a6"
+bash -n "$TMP"
+bash "$TMP" "$BUILD" "$RUN" "$REF"
+)
+```
+Compatibility regression CI run 49002176580; check actual status. If rejected again, owner shares printed public signer report and tool version, not key or password.

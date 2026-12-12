@@ -1,5 +1,5 @@
 # Techwadh-Store — Master Project Handoff
-Version: 1.1 | 2026-12-12 | Status: planning / repository initialized
+Version: 1.2 | 2026-12-12 | Status: foundation architecture and initial source milestone
 
 ## 1. Source of truth and continuity
 Repository: aspirantdigital21-code/Techwadh-Store
@@ -47,3 +47,7 @@ Choose best-fit mature, maintainable, licensed tools for actual needs, not novel
 - No fixed size threshold was specified: decide by practical copy/paste length, mobile usability and number of files; honor an explicit delivery preference for a particular task.
 - Use clear versioned filenames, concise change summaries, exact setup/test steps and explicit verified vs pending status. Do not include secrets, private signing keys, tokens, or unnecessary build output in ZIPs.
 - Provide a repository-backed master handoff as the durable source of truth and downloadable snapshots when requested; do not rely on permanent chat memory.
+
+## 9. Foundation decision record (2026-12-12)
+Baseline main a02c303a1e27a26e9a0b26da4765210a1a19fc29 contained only README and handoff; zero Actions runs; branch unprotected; public, connector push metadata true. Read workflow v1.1 ZIP and device handoff v2.0; inspected five sampled frames from each of all 16 uploaded videos. See CONCEPT_REGISTRY.md for visual observations and original design targets. No video/audio assets copied. Audio tracks not audited. Android 15/SDK35 and 720x1600 from device handoff; published Dimensity 6100+ / Mali-G57 MC2, actual RAM, GL limits and encoders pending.
+Architecture and roadmap in ARCHITECTURE.md. Permanent application ID selected com.techwadh.store (new project; no existing package to preserve). No APK has been delivered. Initial Kotlin fixed-step engine module and native diagnostic Activity are foundation code, not a finished studio or verified build. No BeatBall code used. Build-1 requires user-controlled signing provisioning, pinned certificate, CI and Termux verifier. Do not regenerate existing key. Next: verify CI permissions, compile/test exact revision, build native EGL representative scene and probe, provision signing and release path. See TEST_REPORT.md for evidence. This section supersedes historical planning status above.

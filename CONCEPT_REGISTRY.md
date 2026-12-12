@@ -1,0 +1,21 @@
+# Initial concept registry
+2026-12-12. All 16 source videos inspected via five sampled frames at approximately 5/25/50/75/95% of each clip. Visual observations only, no source physics inference or audio review. All original concept implementations pending. Preserve existing handoff IDs and meaning; names below are internal working titles. Source assets not bundled.
+| ID | Working title | Visual reference observed | Original rule / acceptance target |
+|---|---|---|---|
+| 01 | Marble Fountain | Different drop height; marble stream, lever-like geometry, changing heights and particles | user adjusts drop height; measurable trajectory/energy and reset |
+| 02 | Self-Building Wall | The ball builds the wall; irregular radial colored boundary closes inward | collision adds bounded cells, no overlap or trapped invalid state |
+| 03 | Sphere Evolution | It took 174 bounces; growing luminous sphere, trail, finale | adjustable growth law, radius bounds and reproducible finale |
+| 04 | Beyond the Universe | How Many Folds; scale from coin to cosmic structures | theoretical thickness t*2^n; verified scale labels, not literal fold feasibility |
+| 05 | Flag Arena | Six Nations; colored flag bodies and wedge trails, elimination | configurable competitors and fair seeded elimination rules |
+| 06 | Chromatic Breaker | Which song is the bouncing balls playing; colored numbered layers disappear | layered destruction with original sound mapping; no copied songs |
+| 07 | Multiplication Reactor | Every ball touches gear; rotating curved barrier, increasing density | capped spawn, grid broadphase, stable particle counts |
+| 08 | Helix Railway | Cargo train on helix around cylinder | spline arc-length motion, wagon spacing and camera |
+| 09 | Recursive Squares | 1,9,81,729,6561 square arrangements | exact 9^n subdivision, instancing, controllable depth |
+| 10 | Polygon Evolution | Monogon to circle; polygons between V barriers and nesting | side-count/fit geometry, explicitly treat degenerate monogon as conceptual |
+| 11 | Beyond the Moon | Cutting Moon; successive size labels down to Planck length | logarithmic scale camera, verified sizes; theoretical visualization, no physical cutting claim |
+| 12 | Hexa Particle Field | _instalike; hex grid and colored clusters appearing/disappearing | neighbor rule, bounded occupancy and repeatable loops |
+| 13 | Terrain Odyssey | GOIN SpringEnv30; rolling object on track, landscapes, jumps | player input, obstacle traversal, checkpoints and camera |
+| 14 | Marble Orchestra | Each marble brings a new sound; 3D colored pillars and marbles | mechanical event chain, timestamped original synthesized notes, A/V sync |
+| 15 | Shape Labyrinth | Can Any Shape Reach the Center; rotating ring gaps, different shapes | shape-specific collision/gap rules, success condition, reset |
+| 16 | Cube Continuum | Satisfying Cube Roll and Fit; colored tiled surfaces, rotating cube and cavities | coordinated pivot rotation and exact closed-loop transforms |
+All require unique visual direction, play controls, deterministic seed where useful, parameter schema, lifecycle and export compatibility. Original handoff broad labels retained; visual references do not establish exact mechanics. Scientific and music claims must be independently checked.

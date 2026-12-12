@@ -7,6 +7,7 @@ import com.techwadh.engine.StudioSession
 import com.techwadh.engine.SquareFrame
 import com.techwadh.engine.ParticleFrame
 import com.techwadh.engine.ParticleReactor
+import com.techwadh.engine.ReactorProfile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.microedition.khronos.egl.EGLConfig
@@ -20,6 +21,9 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
     private var particleVbo=0
     private val particleData=ByteBuffer.allocateDirect(ParticleReactor.CAPACITY*12).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private var uAngle=-1
+    private var uVariant=-1;private var uProfile=-1
+    private var variant=0
+    fun setVariant(value:Int){variant=value.coerceIn(0,4);StudioRuntime.variant(variant);last=0}
     private var program = 0
     private var vao = 0
     private var width = 1
@@ -67,7 +71,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
             uBackdrop=G.glGetUniformLocation(program,"uBackdrop"); uPass=G.glGetUniformLocation(program,"uPass")
             val names = IntArray(1); G.glGenVertexArrays(1,names,0); vao=names[0]
             check(vao != 0) { "VAO allocation failed" }
-            uAngle=G.glGetUniformLocation(program,"uAngle")
+            uAngle=G.glGetUniformLocation(program,"uAngle");uVariant=G.glGetUniformLocation(program,"uVariant");uProfile=G.glGetUniformLocation(program,"uProfile")
             G.glBindVertexArray(vao)
             G.glGenBuffers(1,names,0);particleVbo=names[0]
             check(particleVbo!=0){"Particle buffer allocation failed"}
@@ -109,10 +113,12 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
             G.glUniform1i(uPass,0); G.glDrawArrays(G.GL_TRIANGLE_STRIP,0,4)
             when(frame){
                 is SquareFrame->{
-                    G.glUniform1i(uSide,frame.side);G.glUniform1f(uMix,frame.fraction)
+                    G.glUniform1i(uVariant,variant);G.glUniform1i(uSide,frame.side);G.glUniform1f(uMix,frame.fraction)
                     G.glUniform1i(uPass,1);G.glDrawArraysInstanced(G.GL_TRIANGLE_STRIP,0,4,frame.count)
                 }
                 is ParticleFrame->{
+                    val p=ReactorProfile.variants[frame.variant]
+                    G.glUniform1i(uVariant,frame.variant);G.glUniform4f(uProfile,p.teeth.toFloat(),p.amplitude.toFloat(),p.outerLobes.toFloat(),p.outerAmplitude.toFloat())
                     G.glUniform1f(uAngle,frame.angle);G.glUniform1i(uPass,2);G.glDrawArrays(G.GL_TRIANGLE_STRIP,0,4)
                     particleData.clear();particleData.put(frame.packed);particleData.flip()
                     G.glBindBuffer(G.GL_ARRAY_BUFFER,particleVbo)
@@ -147,6 +153,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
             precision highp int;
             layout(location=0) in vec3 aParticle;
             uniform int uSide;
+            uniform int uVariant;
             uniform float uMix;
             uniform vec2 uAspect;
             uniform int uPass;
@@ -165,7 +172,13 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
                 // then progressively reveal the subdivision with an expanding gutter.
                 float eased=uMix*uMix*(3.0-2.0*uMix);
                 float gutter=mix(0.025,0.13,eased);
-                vec2 p=(fine+(corner-0.5)*(1.0-gutter)/side-0.5)*1.78;
+                vec2 center=fine-0.5;
+                vec2 local=(corner-0.5)*(1.0-gutter)/side;
+                if(uVariant==1){center=mat2(0.7071,0.7071,-0.7071,0.7071)*center*0.72;local=mat2(0.7071,0.7071,-0.7071,0.7071)*local*0.72;}
+                if(uVariant==2){float phase=clamp(eased*1.5-length(center)*0.65,0.0,1.0);local*=mix(0.13,1.0,smoothstep(0.0,1.0,phase));}
+                if(uVariant==3){float phase=clamp(eased*1.6-fine.y*0.58,0.0,1.0);local*=mix(0.14,1.0,smoothstep(0.0,1.0,phase));center.x+=sin(fine.y*6.283)*0.035*(1.0-eased);}
+                if(uVariant==4){float twist=(1.0-eased)*1.1*(1.0-length(center));mat2 rot=mat2(cos(twist),sin(twist),-sin(twist),cos(twist));center=rot*center*0.82;local=rot*local*0.82;}
+                vec2 p=(center+local)*1.78;
                 gl_Position=vec4(p*uAspect,0.0,1.0);
                 vUv=corner;
                 vGrid=fine;
@@ -179,6 +192,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
             uniform int uPalette;
             uniform vec3 uA,uB,uBg;
             uniform float uAngle;
+            uniform vec4 uProfile;
             uniform int uPass,uStyle,uBackdrop;
             in vec2 vUv;
             in vec2 vGrid;
@@ -194,8 +208,8 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
                 }
                 if(uPass==2){
                     vec2 p=vUv*2.0-1.0;float d=length(p);float a=atan(p.y,p.x);
-                    float gear=0.215+0.035*cos(12.0*(a-uAngle));
-                    float ring=1.0-smoothstep(0.005,0.012,abs(d-0.86));
+                    float gear=0.215+uProfile.y*cos(uProfile.x*(a-uAngle));
+                    float ring=1.0-smoothstep(0.005,0.012,abs(d-(0.86+uProfile.w*cos(uProfile.z*a))));
                     float rim=1.0-smoothstep(0.005,0.013,abs(d-gear));
                     if(d>gear && ring<0.01 && rim<0.01)discard;
                     vec3 c=mix(uBg*0.65,uB*0.58,0.4+0.5*cos(a-uAngle));

@@ -29,6 +29,24 @@ class MainActivity : Activity() {
     private var haptics=true
     private var soundEnabled=true
     private var collapsed=false
+    private var edgeTracking=false
+    private var edgeY=0f
+    private var edgeX=0f
+    private var variant=0
+    private var volume=90
+    private val squareVariants=listOf("Classic grid","Diamond mosaic","Radial bloom","Row cascade","Twist lattice")
+    private fun variants()=if(sceneId=="recursive-squares")squareVariants else com.techwadh.engine.ReactorProfile.variants.map{it.title}
+    override fun dispatchTouchEvent(event:MotionEvent):Boolean{
+        if(collapsed&&!pipMode){
+            when(event.actionMasked){
+                MotionEvent.ACTION_DOWN->{val h=window.decorView.height;edgeTracking=h>0&&event.y>=h-dp(64);edgeY=event.y;edgeX=event.x;if(edgeTracking)return true}
+                MotionEvent.ACTION_MOVE->{if(edgeTracking)return true}
+                MotionEvent.ACTION_UP->{if(edgeTracking){edgeTracking=false;if(edgeY-event.y>dp(36)&&kotlin.math.abs(event.x-edgeX)<dp(110)){collapsed=false;haptic(window.decorView);panelUpdate?.invoke(false)};return true}}
+                MotionEvent.ACTION_CANCEL->{if(edgeTracking){edgeTracking=false;return true}}
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
     private var pipMode=false
     private var panelUpdate:((Boolean)->Unit)?=null
     private var backgroundLabel:TextView?=null
@@ -92,6 +110,7 @@ class MainActivity : Activity() {
         StudioRuntime.initialize(this,sceneId)
         val runtime=StudioRuntime.state()
         sceneId=runtime.id;playing=runtime.playing
+        variant=prefs.getInt("variant-"+sceneId,0).coerceIn(0,4);volume=prefs.getInt("sound-volume",90).coerceIn(0,100);StudioRuntime.setVolume(volume/100f)
         haptics=prefs.getBoolean("haptics",true);soundEnabled=prefs.getBoolean("sound",true);StudioRuntime.setSound(soundEnabled)
         val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL; background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xff0b1220.toInt(),0xff111e35.toInt()));setPadding(dp(16),dp(10),dp(16),dp(10))}
         if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener{v,i->val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout());val hide=collapsed||pipMode;v.setPadding(b.left+if(hide)0 else dp(16),b.top+if(hide)0 else dp(10),b.right+if(hide)0 else dp(16),b.bottom+if(hide)0 else dp(10));i}
@@ -100,7 +119,7 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(if(sceneId=="recursive-squares")"Recursive Squares" else "Multiplication Reactor",21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B04",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B05",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(if(sceneId=="recursive-squares")"GEOMETRY / 09" else "PARTICLES / 07",10f,accent,true);info.addView(category);root.addView(info)
@@ -114,30 +133,10 @@ class MainActivity : Activity() {
             val engine=SquaresRenderer(sceneId){id,metric,report->runOnUiThread{if(!isDestroyed&&id==sceneId){state.text=metric;gpu.text=report}}}
             renderer=engine;surface=view
             view.setEGLContextClientVersion(3);view.setEGLConfigChooser(8,8,8,8,0,0);view.setPreserveEGLContextOnPause(false);view.setRenderer(engine)
-            preview.addView(view,FrameLayout.LayoutParams(-1,-1));send{it.setLook(look)}
+            preview.addView(view,FrameLayout.LayoutParams(-1,-1));val initialVariant=variant;send{it.setLook(look);it.setVariant(initialVariant)}
         }else preview.addView(label("OpenGL ES 3.0 unavailable. Diagnostics remain available.",16f))
-        val overlay=TextView(this).apply{
-            text=prefs.getString("overlay-"+sceneId,"");textSize=prefs.getFloat("overlay-size",22f);setTextColor(prefs.getInt("overlay-color",Color.WHITE))
-            gravity=Gravity.CENTER;setTypeface(typeface,Typeface.BOLD);setShadowLayer(dp(3).toFloat(),1f,2f,Color.BLACK)
-            setPadding(dp(8),dp(6),dp(8),dp(6));maxWidth=resources.displayMetrics.widthPixels-dp(24);visibility=if(text.isNullOrEmpty())View.GONE else View.VISIBLE
-        }
-        preview.addView(overlay,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.LEFT))
-        fun placeText(){
-            if(preview.width<=0||preview.height<=0)return
-            val px=prefs.getFloat("overlay-x-"+sceneId,0.5f).coerceIn(0f,1f);val py=prefs.getFloat("overlay-y-"+sceneId,0.12f).coerceIn(0f,1f)
-            overlay.x=px*(preview.width-overlay.width).coerceAtLeast(0);overlay.y=py*(preview.height-overlay.height).coerceAtLeast(0)
-        }
-        preview.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->overlay.post{placeText()}}
-        overlay.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->placeText()}
-        var downX=0f;var downY=0f;var originX=0f;var originY=0f
-        overlay.setOnTouchListener{v,event->
-            when(event.actionMasked){
-                MotionEvent.ACTION_DOWN->{downX=event.rawX;downY=event.rawY;originX=v.x;originY=v.y;haptic(v);true}
-                MotionEvent.ACTION_MOVE->{v.x=(originX+event.rawX-downX).coerceIn(0f,(preview.width-v.width).coerceAtLeast(0).toFloat());v.y=(originY+event.rawY-downY).coerceIn(0f,(preview.height-v.height).coerceAtLeast(0).toFloat());true}
-                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{prefs.edit().putFloat("overlay-x-"+sceneId,v.x/(preview.width-v.width).coerceAtLeast(1)).putFloat("overlay-y-"+sceneId,v.y/(preview.height-v.height).coerceAtLeast(1)).apply();v.performClick();true}
-                else->true
-            }
-        }
+        val textLayers=TextLayers(this,preview,prefs,::haptic)
+        textLayers.load(sceneId)
         root.addView(gpu)
         val handle=label("━━━━  Settings  ·  Swipe down to hide",13f,accent,true).apply{gravity=Gravity.CENTER;minHeight=dp(44);background=rounded(panel,12);isClickable=true;isFocusable=true}
         root.addView(handle)
@@ -151,8 +150,9 @@ class MainActivity : Activity() {
             info.visibility=if(hide)View.GONE else View.VISIBLE
             library.visibility=if(hide)View.GONE else View.VISIBLE
             gpu.visibility=if(hide)View.GONE else View.VISIBLE
-            handle.visibility=if(pipMode)View.GONE else View.VISIBLE
-            handle.text=if(hide)"━━━━  Swipe up / tap for settings" else "━━━━  Settings  ·  Swipe down to hide"
+            handle.visibility=if(hide)View.GONE else View.VISIBLE
+            handle.text="━━━━  Settings  ·  Swipe down to hide"
+            preview.setPadding(if(hide)0 else dp(1),if(hide)0 else dp(1),if(hide)0 else dp(1),if(hide)0 else dp(1))
             root.setPadding(if(hide)0 else dp(16),if(hide)0 else dp(10),if(hide)0 else dp(16),if(hide)0 else dp(10))
             if(Build.VERSION.SDK_INT>=30&&!pipMode){
                 window.insetsController?.let{c->c.systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE;if(hide)c.hide(WindowInsets.Type.systemBars()) else c.show(WindowInsets.Type.systemBars())}
@@ -194,16 +194,19 @@ class MainActivity : Activity() {
             if(parameter){parameterBar=bar;parameterText=text}else{speedBar=bar;speedText=text}
         }
         fun parameterLabel(p:Int):String {
-            if(sceneId=="multiplication-reactor")return "Particle cap  ·  "+intArrayOf(64,128,256,512,1024)[p]
+            if(sceneId=="multiplication-reactor")return "Particle cap  ·  "+com.techwadh.engine.ReactorProfile.caps[p]
             val n=com.techwadh.engine.RecursiveSquares.side(p)
             return "Max depth "+p+"  ·  "+java.text.NumberFormat.getIntegerInstance().format(n*n)+" tiles"
         }
         val initial=runtime.parameter
-        slider(parameterLabel(initial),4,initial,true){p->
+        slider(parameterLabel(initial),if(sceneId=="recursive-squares")4 else 6,initial,true){p->
             if(sceneId=="recursive-squares"){playing=false;playButton.text="Play"}
             send{it.setDepth(p)};parameterLabel(p)
         }
         slider("Speed "+runtime.speed+"×",7,(runtime.speed*4).toInt()-1,false){p->val speed=(p+1)*0.25;send{it.setSpeed(speed)};"Speed "+speed+"×"}
+        val variantLabel=label("Design · "+variants()[variant],13f,muted);controls.addView(variantLabel)
+        val variantRow=row()
+        action(variantRow,"Choose design"){choose("Concept designs",variants(),variant){i->variant=i;prefs.edit().putInt("variant-"+sceneId,i).apply();variantLabel.text="Design · "+variants()[i];send{it.setVariant(i)}}}
         library.setOnClickListener{
             choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor"),if(sceneId=="recursive-squares")0 else 1){i->
                 val id=if(i==0)"recursive-squares" else "multiplication-reactor"
@@ -213,11 +216,12 @@ class MainActivity : Activity() {
                     category.text=if(i==0)"GEOMETRY / 09" else "PARTICLES / 07"
                     state.text="Loading scene…";playing=true;playButton.text="Pause"
                     val p=if(i==0)4 else 3
-                    parameterBar?.progress=p;parameterText?.text=parameterLabel(p)
+                    parameterBar?.max=if(i==0)4 else 6;parameterBar?.progress=p;parameterText?.text=parameterLabel(p)
                     parameterBar?.contentDescription=if(i==0)"Maximum subdivision depth" else "Particle limit"
                     speedBar?.progress=3;speedText?.text="Speed 1.0×"
-                    send{it.select(id)}
-                    overlay.text=prefs.getString("overlay-"+sceneId,"");overlay.visibility=if(overlay.text.isNullOrEmpty())View.GONE else View.VISIBLE;overlay.post{placeText()}
+                    variant=prefs.getInt("variant-"+id,0).coerceIn(0,4);val v=variant;variantLabel.text="Design · "+variants()[v]
+                    send{it.select(id);it.setVariant(v)}
+                    textLayers.load(id)
                 }
             }
         }
@@ -235,15 +239,32 @@ class MainActivity : Activity() {
         action(r3,"Custom BG"){colorDialog("Custom background",look.background){applyLook(look.copy(background=it))}}
         action(r3,"Reset look"){applyLook(StudioLook())}
         section("CREATOR CONTROLS")
-        val creator=row()
-        action(creator,"Add / edit text"){
-            val input=EditText(this).apply{setText(overlay.text);hint="Your sentence";maxLines=4;filters=arrayOf(android.text.InputFilter.LengthFilter(240))}
-            AlertDialog.Builder(this).setTitle("Text overlay · drag to position").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->
-                overlay.text=input.text.toString();prefs.edit().putString("overlay-"+sceneId,overlay.text.toString()).apply();overlay.visibility=if(overlay.text.isNullOrBlank())View.GONE else View.VISIBLE;overlay.post{placeText()}
-            }.show()
+        fun editText(add:Boolean){
+            if(add&&textLayers.all.size>=textLayers.capacity){Toast.makeText(this,"Maximum 12 text layers",Toast.LENGTH_SHORT).show();return}
+            if(!add&&textLayers.selected==null){Toast.makeText(this,"Add or select a text layer first",Toast.LENGTH_SHORT).show();return}
+            val input=EditText(this).apply{setText(if(add)"" else textLayers.selected?.text.orEmpty());hint="Type in any supported language";maxLines=5;filters=arrayOf(android.text.InputFilter.LengthFilter(240))}
+            AlertDialog.Builder(this).setTitle(if(add)"Add text layer" else "Edit selected text").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->if(add)textLayers.add(input.text.toString())else textLayers.update(text=input.text.toString())}.show()
         }
-        action(creator,"Text color"){colorDialog("Text color",overlay.currentTextColor){overlay.setTextColor(it);prefs.edit().putInt("overlay-color",it).apply()}}
-        action(creator,"Text size"){choose("Text size",listOf("Small","Medium","Large","Extra large"),-1){val sizes=floatArrayOf(16f,22f,30f,40f);overlay.textSize=sizes[it];prefs.edit().putFloat("overlay-size",sizes[it]).apply()}}
+        val creator=row()
+        action(creator,"Add text"){editText(true)}
+        action(creator,"Layers"){
+            val all=textLayers.all
+            if(all.isEmpty())Toast.makeText(this,"No text layers yet",Toast.LENGTH_SHORT).show()
+            else choose("Select text layer",all.map{it.text.take(45)},all.indexOfFirst{it.id==textLayers.selectedId}){textLayers.select(all[it].id)}
+        }
+        action(creator,"Edit text"){editText(false)}
+        val textRow=row()
+        action(textRow,"Text color"){textLayers.selected?.let{l->colorDialog("Text color",l.color){textLayers.update(color=it)}}}
+        action(textRow,"Text size"){if(textLayers.selected!=null)choose("Text size",listOf("Small","Medium","Large","Extra large"),-1){textLayers.update(size=floatArrayOf(16f,22f,30f,40f)[it])}}
+        action(textRow,"Delete text"){if(textLayers.selected!=null)AlertDialog.Builder(this).setMessage("Delete selected text layer?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->textLayers.remove()}.show()}
+        val volumeText=label("Sound volume · "+volume+"%",13f,muted);controls.addView(volumeText)
+        controls.addView(SeekBar(this).apply{max=100;progress=volume;contentDescription="Sound volume";progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent)
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){if(fromUser){volume=p;volumeText.text="Sound volume · "+p+"%";prefs.edit().putInt("sound-volume",p).apply();StudioRuntime.setVolume(p/100f)}}
+                override fun onStartTrackingTouch(s:SeekBar?)=Unit
+                override fun onStopTrackingTouch(s:SeekBar?)=Unit
+            })
+        })
         val audioRow=row()
         lateinit var audioButton:TextView
         audioButton=action(audioRow,if(soundEnabled)"Sound ON" else "Sound OFF"){soundEnabled=!soundEnabled;prefs.edit().putBoolean("sound",soundEnabled).apply();StudioRuntime.setSound(soundEnabled);audioButton.text=if(soundEnabled)"Sound ON" else "Sound OFF"}

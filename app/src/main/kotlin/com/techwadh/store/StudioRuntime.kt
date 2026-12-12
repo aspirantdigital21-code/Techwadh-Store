@@ -23,6 +23,8 @@ object StudioRuntime {
     @Synchronized fun setBackground(value:Boolean){background=value;updateAudio()}
     @Synchronized fun isBackground()=background
     @Synchronized fun setSound(value:Boolean){sound?.enabled=value;updateAudio()}
+    @Synchronized fun setVolume(value:Float){sound?.volume=value.coerceIn(0f,1f)}
+    @Synchronized fun variant(value:Int){session?.variant(value);lastDepth=-1;lastHits=-1}
     private fun updateAudio(){sound?.active=visible||background}
     @Synchronized fun play(value:Boolean){session?.playing=value}
     @Synchronized fun speed(value:Double){session?.speed=value}

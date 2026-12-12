@@ -24,12 +24,12 @@ class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
     }
     fun reset(){checkNotNull(active).reset(0);clock.reset()}
     fun parameter(index:Int){
-        require(index in 0..4)
         when(val s=active){
-            is RecursiveSquares->{s.maxDepth=index;s.seek(index);playing=false}
-            is ParticleReactor->{s.limit=intArrayOf(64,128,256,512,1024)[index]}
+            is RecursiveSquares->{require(index in 0..4);s.maxDepth=index;s.seek(index);playing=false}
+            is ParticleReactor->{require(index in ReactorProfile.caps.indices);s.limit=ReactorProfile.caps[index]}
         }
     }
+    fun variant(index:Int){require(index in 0..4);val s=active;if(s is ParticleReactor&&s.variant!=index){s.variant=index;reset()}}
     private fun step(t:Long,dt:Double){if(playing)checkNotNull(active).step(t,dt*speed)}
     fun advanceLive(ns:Long){if(playing)clock.advanceLive(ns,::step)}
     fun advanceOffline(ticks:Int){if(playing)clock.advanceOffline(ticks,::step)}

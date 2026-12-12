@@ -1,0 +1,45 @@
+package com.techwadh.store
+
+import android.content.Context
+import com.techwadh.engine.*
+
+/** Process-local single simulation owner. Foreground GL and background service never
+ * advance simultaneously. No GPU work is needed while the Activity is invisible. */
+object StudioRuntime {
+    private var session:StudioSession?=null
+    private var visible=false
+    private var background=false
+    private var sound:StudioSound?=null
+    private var lastDepth=-1
+    private var lastHits=-1L
+    private var parameter=4
+    data class State(val id:String,val playing:Boolean,val speed:Double,val parameter:Int)
+    @Synchronized fun initialize(context:Context,id:String){
+        if(session==null){session=StudioSession(id);parameter=if(id=="recursive-squares")4 else 3}
+        if(sound==null)sound=StudioSound(context.applicationContext)
+    }
+    @Synchronized fun state():State {val s=checkNotNull(session);return State(s.id,s.playing,s.speed,parameter)}
+    @Synchronized fun setVisible(value:Boolean){visible=value;updateAudio()}
+    @Synchronized fun setBackground(value:Boolean){background=value;updateAudio()}
+    @Synchronized fun isBackground()=background
+    @Synchronized fun setSound(value:Boolean){sound?.enabled=value;updateAudio()}
+    private fun updateAudio(){sound?.active=visible||background}
+    @Synchronized fun play(value:Boolean){session?.playing=value}
+    @Synchronized fun speed(value:Double){session?.speed=value}
+    @Synchronized fun parameter(value:Int){session?.parameter(value);parameter=value;lastDepth=-1;lastHits=-1}
+    @Synchronized fun reset(){session?.reset();lastDepth=-1;lastHits=-1}
+    @Synchronized fun select(id:String){val s=checkNotNull(session);if(s.id!=id){s.switchTo(id);parameter=if(id=="recursive-squares")4 else 3;lastDepth=-1;lastHits=-1}}
+    @Synchronized fun frame(elapsed:Long,fromBackground:Boolean):Any {
+        val s=checkNotNull(session)
+        val shouldAdvance=if(fromBackground) background&&!visible else visible
+        if(shouldAdvance)s.advanceLive(elapsed.coerceAtLeast(0))
+        val f=s.snapshot()
+        if(shouldAdvance&&s.playing){
+            when(f){
+                is SquareFrame->{if(lastDepth>=0&&f.depth!=lastDepth)sound?.event(f.depth,false);lastDepth=f.depth}
+                is ParticleFrame->{if(lastHits>=0&&f.hits>lastHits)sound?.event((f.hits-lastHits).coerceAtMost(4).toInt(),true);lastHits=f.hits}
+            }
+        }
+        return f
+    }
+}

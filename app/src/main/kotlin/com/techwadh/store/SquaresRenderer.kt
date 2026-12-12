@@ -16,7 +16,7 @@ import javax.microedition.khronos.opengles.GL10
  * A single instanced draw generates every tile without per-tile CPU allocation.
  */
 class SquaresRenderer(initialId:String, private val report: (String, String, String) -> Unit) : GLSurfaceView.Renderer {
-    private val session=StudioSession(initialId)
+    private val initialSceneId=initialId
     private var particleVbo=0
     private val particleData=ByteBuffer.allocateDirect(ParticleReactor.CAPACITY*12).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private var uAngle=-1
@@ -40,12 +40,12 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
     fun setLook(value: StudioLook) { look = value }
     private fun color(location: Int, c: Int) = G.glUniform3f(location, Color.red(c)/255f, Color.green(c)/255f, Color.blue(c)/255f)
 
-    fun setPlaying(value: Boolean) { session.playing=value;last=0 }
-    fun setDepth(value: Int) { session.parameter(value);last=0 }
-    fun setSpeed(value: Double) { session.speed=value }
-    fun reset() { session.reset();last=0 }
-    fun select(id:String){session.switchTo(id);reportedDepth=-1;resumeClock()}
-    fun closeScene(){session.close()}
+    fun setPlaying(value: Boolean) { StudioRuntime.play(value);last=0 }
+    fun setDepth(value: Int) { StudioRuntime.parameter(value);last=0 }
+    fun setSpeed(value: Double) { StudioRuntime.speed(value) }
+    fun reset() { StudioRuntime.reset();last=0 }
+    fun select(id:String){StudioRuntime.select(id);reportedDepth=-1;resumeClock()}
+    fun closeScene()=Unit
     fun resumeClock() { last = 0; sampleStart=0; sampleFrames=0; sampleWorst=0.0 }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -87,7 +87,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
     }
     override fun onDrawFrame(gl: GL10?) {
         val now=System.nanoTime()
-        if (last != 0L && program != 0) session.advanceLive((now-last).coerceAtLeast(0))
+        val elapsed=if(last==0L||program==0)0L else (now-last).coerceAtLeast(0)
         if (last != 0L) {
             if (sampleStart == 0L) sampleStart = last
             sampleFrames++
@@ -99,7 +99,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
             }
         }
         last=now
-        val frame=session.snapshot()
+        val frame=StudioRuntime.frame(elapsed,false)
         G.glClear(G.GL_COLOR_BUFFER_BIT)
         if (program != 0) {
             G.glUseProgram(program); G.glBindVertexArray(vao)
@@ -131,7 +131,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
                 is ParticleFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" / "+frame.limit+" particles  ·  "+frame.hits+" hits"
                 else->""
             }
-            report(session.id,title,if(failure.isEmpty())gpu+"\n"+stats else failure)
+            report(StudioRuntime.state().id,title,if(failure.isEmpty())gpu+"\n"+stats else failure)
         }
     }
     private fun shader(type: Int, source: String): Int {

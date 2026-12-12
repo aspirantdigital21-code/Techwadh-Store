@@ -44,3 +44,6 @@ Manual main-only workflow with explicit increasing build number, serial group, p
 
 ## ADR-010 Automatic password
 Use OS cryptographic randomness (32 bytes / 256 bits, hex encoded), private Termux storage with umask 077, file permissions 0600, and a provisioning lock. Reuse key and password on retry; fail closed on missing credentials or pin mismatch. User-controlled separate encrypted backup still required. No password input, chat exposure or source commit. CI receives the same four secret names; password management is independent of build numbering.
+
+## ADR-011 Proactive APK delivery
+Every dispatched APK build is accompanied by exact-run pinned all-in-one Termux command, including status monitoring, verified download, independent signer and package checks, build-specific folder, and installer launch. See mandatory handoff rule. Permanent key provisioned; actual separate encrypted backup remains unverified.

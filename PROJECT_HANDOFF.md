@@ -1,5 +1,5 @@
 # Techwadh-Store — Master Project Handoff
-Version: 1.2 | 2026-12-12 | Status: foundation architecture and initial source milestone
+Version: 1.3 | 2026-12-12 | Status: signed Build-1 published; physical test pending
 
 ## 1. Source of truth and continuity
 Repository: aspirantdigital21-code/Techwadh-Store
@@ -73,3 +73,31 @@ Supersedes the manual password entry described above. The one-time Termux provis
 ### Automatic password validation
 Run https://github.com/aspirantdigital21-code/Techwadh-Store/actions/runs/49001057023 at 00ba8a5762b59a268b0939d394d4736d362671b2: Signing regression step completed successfully (real keytool, simulated GitHub). Full internal compilation/assembly is still in progress at recording time.
 Pinned provisioner blob 73692906bfe379261f00dc29198778b8fccd9969. Production credentials and actual signed APK still pending owner authorization and local provisioning. The previous manual-password command is superseded.
+
+## Build-1 signed release milestone — 2026-12-12
+- Owner Termux screenshot confirms automatic password and permanent RSA key generation, four Actions secrets configured, and first release dispatched. Public certificate pin committed and independently checked in GitHub; never regenerate this identity. BACKED-UP was typed, but actual separate encrypted backup is not verified; owner should secure key, password and pin outside Termux. Never record private credentials in repository or chat.
+- Automatic password regression run 49001057023 completed SUCCESS (53 tasks, 1m 27s); real keytool with simulated GitHub.
+- Signed release run https://github.com/aspirantdigital21-code/Techwadh-Store/actions/runs/49001654303 for b9c510b3b6fc2906a60d050584ef85a9a54f48cd completed SUCCESS; tests, lint, assembly (53 tasks, 1m 43s), sign/verify and publish all passed. Release https://github.com/aspirantdigital21-code/Techwadh-Store/releases/tag/build-1 is published, with APK, checksum, signing report, build-info and idsig assets. Application ID com.techwadh.store, versionCode 1. Physical installation, local verifier, GPU behavior and actual separate backup remain unverified.
+
+## Mandatory proactive delivery and documentation rule (owner reaffirmed 2026-12-12)
+For EVERY dispatched APK build, include a complete, single copy-paste Termux command in the same user-facing build update, without waiting for the owner to ask. If a run is still active, use gh run watch --exit-status (or equivalent) for that exact run, then proceed only on success. Bind exact build number, full source commit, run ID and immutable installer-helper blob hash. Check release tag/metadata, SHA-256, actual APK signature and independent permanent signer pin, package ID/version; create /storage/emulated/0/Download/TechWadh Store/apk/Build-N/ and preserve all previous builds, save verified files, then open Android installer for user confirmation. Any failure must stop installation. Never provide a stale APK or a separate download-only command as a substitute. If no run was dispatched, clearly report the blocker rather than fabricate identifiers. No repeated signing setup or password prompts after provisioning.
+Maintain all relevant project discussions, requirements, technical decisions, changes, errors, fixes, CI evidence, device feedback, blockers and next steps in the appropriate GitHub Markdown documents as each meaningful milestone occurs. Read latest PROJECT_HANDOFF.md and relevant docs before continuing. Never store secret values or unrelated private information. Preserve historical evidence and label superseded status; newest milestone governs. Owner should not need to repeat this instruction.
+
+## Build-1 exact delivery command (already supplied to owner; device execution pending)
+```bash
+(
+set -Eeuo pipefail
+trap 'echo "Build or verification failed. Installation stopped."' ERR
+REPO="aspirantdigital21-code/Techwadh-Store"
+BUILD=1
+RUN=49001654303
+REF="b9c510b3b6fc2906a60d050584ef85a9a54f48cd"
+gh run watch "$RUN" --repo "$REPO" --exit-status
+TMP="$(mktemp)"
+trap 'rm -f "$TMP"' EXIT
+gh api "repos/$REPO/contents/tools/termux/install-build.sh?ref=$REF" --jq .content | base64 -d > "$TMP"
+test "$(git hash-object "$TMP")" = "6ca0695f13ee7dd1c576237eb146ad5ac999e7b3"
+bash -n "$TMP"
+bash "$TMP" "$BUILD" "$RUN" "$REF"
+)
+```

@@ -23,3 +23,10 @@ Run https://github.com/aspirantdigital21-code/Techwadh-Store/actions/runs/490000
 ## Automatic permanent signing password
 - Replaced manual signing password prompts with generated persistent 256-bit password and retry-safe identity reuse.
 - Added isolated real-keytool/mock-GitHub integration regression test and CI step. Actual production provisioning still pending.
+
+## Build-1 signed release milestone — 2026-12-12
+- Owner Termux screenshot confirms automatic password and permanent RSA key generation, four Actions secrets configured, and first release dispatched. Public certificate pin committed and independently checked in GitHub; never regenerate this identity. BACKED-UP was typed, but actual separate encrypted backup is not verified; owner should secure key, password and pin outside Termux. Never record private credentials in repository or chat.
+- Automatic password regression run 49001057023 completed SUCCESS (53 tasks, 1m 27s); real keytool with simulated GitHub.
+- Signed release run https://github.com/aspirantdigital21-code/Techwadh-Store/actions/runs/49001654303 for b9c510b3b6fc2906a60d050584ef85a9a54f48cd completed SUCCESS; tests, lint, assembly (53 tasks, 1m 43s), sign/verify and publish all passed. Release https://github.com/aspirantdigital21-code/Techwadh-Store/releases/tag/build-1 is published, with APK, checksum, signing report, build-info and idsig assets. Application ID com.techwadh.store, versionCode 1. Physical installation, local verifier, GPU behavior and actual separate backup remain unverified.
+
+- Owner reaffirmed proactive all-in-one Termux delivery and ongoing Markdown continuity rules; recorded in handoff.

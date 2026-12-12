@@ -29,6 +29,14 @@ class CubeContinuumTest {
             a.reset(1);assertEquals(0L,a.snapshot().rolls);assertEquals(-0.5f,a.snapshot().y,0f)
         }
     }
+    @Test fun stagesEvolveAndClassicStaysStable(){
+        val a=CubeContinuum();a.variant=1
+        val stages=mutableSetOf<Pair<Int,Int>>();var prev=0L
+        repeat(120*120){i->a.step(i.toLong(),1.0/120);val f=a.snapshot();stages.add(f.trackW to f.trackD);assertTrue(f.stage>=prev);prev=f.stage}
+        assertTrue(stages.size>1);assertTrue(prev>10)
+        a.variant=5;repeat(120*60){a.step(it.toLong(),1.0/120)}
+        val f=a.snapshot();assertTrue(f.classic);assertEquals(2,f.trackW);assertEquals(2,f.trackD)
+    }
     @Test fun sharedSessionAndAudio(){
         val s=StudioSession("cube-continuum");s.configureExport(4,3,1.0)
         val audio=ConceptAudioTimeline(10,0.9f)

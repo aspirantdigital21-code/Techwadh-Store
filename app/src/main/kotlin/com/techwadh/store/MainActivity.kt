@@ -277,7 +277,7 @@ class MainActivity : Activity() {
         StudioRuntime.initialize(this,sceneId)
         val runtime=StudioRuntime.state()
         sceneId=runtime.id;playing=runtime.playing
-        variant=prefs.getInt("variant-"+sceneId,0).coerceIn(0,4);volume=prefs.getInt("sound-volume",90).coerceIn(0,100);StudioRuntime.setVolume(volume/100f)
+        variant=prefs.getInt("variant-"+sceneId,0).coerceIn(0,variants().lastIndex);volume=prefs.getInt("sound-volume",90).coerceIn(0,100);StudioRuntime.setVolume(volume/100f)
         haptics=prefs.getBoolean("haptics",true);soundEnabled=prefs.getBoolean("sound",true);StudioRuntime.setSound(soundEnabled)
         val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL; background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xff0b1220.toInt(),0xff111e35.toInt()));setPadding(dp(16),dp(10),dp(16),dp(10))}
         if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener{v,i->val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout());val hide=collapsed||pipMode;if(hide)v.setPadding(0,0,0,0) else v.setPadding(b.left+dp(12),b.top+dp(6),b.right+dp(12),b.bottom+dp(6));i}
@@ -397,7 +397,7 @@ class MainActivity : Activity() {
                     parameterBar?.max=parameterMax();parameterBar?.progress=p;parameterText?.text=parameterLabel(p)
                     parameterBar?.contentDescription=when(i){0->"Maximum subdivision depth";1->"Particle limit";else->"Fit hold duration"}
                     speedBar?.progress=3;speedText?.text="Speed 1.0×"
-                    variant=prefs.getInt("variant-"+id,0).coerceIn(0,4);val v=variant;variantLabel.text="Design · "+variants()[v]
+                    variant=prefs.getInt("variant-"+id,0).coerceIn(0,variants().lastIndex);val v=variant;variantLabel.text="Design · "+variants()[v]
                     send{it.select(id);it.setVariant(v)}
                     textLayers.load(id)
                 }

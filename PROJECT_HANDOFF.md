@@ -1,5 +1,5 @@
 # Techwadh-Store — Master Project Handoff
-Version: 1.0 | 2026-12-12 | Status: planning / repository initialized
+Version: 1.1 | 2026-12-12 | Status: planning / repository initialized
 
 ## 1. Source of truth and continuity
 Repository: aspirantdigital21-code/Techwadh-Store
@@ -36,7 +36,14 @@ Quote all paths containing spaces. Termux storage permission and tooling (gh/cur
 Choose best-fit mature, maintainable, licensed tools for actual needs, not novelty or gratuitous complexity. Evaluate native Kotlin UI, GPU renderer (e.g. Filament/OpenGL ES), appropriate physics libraries/custom math, offscreen frame-by-frame export, MediaCodec/MediaMuxer, AudioRecord and hardware profiling; final selections require benchmark and compatibility results. No promise of 60 FPS live or 4K export without evidence. Use modular architecture, shared rendering/media interfaces, scene lifecycle/resource cleanup, one active scene, deterministic seeds when useful, robust logging, offline-first, quality presets and adaptive performance. Use current official documentation for changing APIs and dependency choices. Prefer secure/reproducible builds, pinned dependencies, automated unit/integration tests, small reviewable commits, regression checks, and accessible polished UI. Avoid unrelated edits or overengineering. Record tool choices, rationale and tradeoffs.
 
 ## 7. Current status and next gates
-- Repository creation and access metadata verified on 2026-12-12. Actual initial documentation write is the current action.
+- Repository creation and access metadata verified on 2026-12-12. Initial documentation committed; handoff updated to v1.1.
 - No app source, CI build, signing key, release, APK or device benchmark has been verified for this project yet.
 - Next: agree/record architecture, set up CI and secure permanent signing, implement capability probe and minimal representative simulation; test first build on device; then expand engine and concepts with verified quality gates.
 - Before each new chat: fetch this handoff, latest commit, changelog and test status. After each meaningful decision/build: update relevant docs with facts, pending items and exact next step.
+
+## 8. File delivery and communication contract
+- Large files, lengthy scripts/documents, multi-file code bundles and substantial handoffs: provide a downloadable ZIP with clearly named original-format files (Markdown remains .md, source retains its extension). Verify archive contents and integrity before delivery.
+- Small scripts, commands, snippets and short file contents: provide directly in a copy-paste fenced code box, complete and ready to use. Always keep the per-build all-in-one Termux command directly copyable, even when larger supporting files are zipped.
+- No fixed size threshold was specified: decide by practical copy/paste length, mobile usability and number of files; honor an explicit delivery preference for a particular task.
+- Use clear versioned filenames, concise change summaries, exact setup/test steps and explicit verified vs pending status. Do not include secrets, private signing keys, tokens, or unnecessary build output in ZIPs.
+- Provide a repository-backed master handoff as the durable source of truth and downloadable snapshots when requested; do not rely on permanent chat memory.

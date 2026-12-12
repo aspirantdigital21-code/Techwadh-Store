@@ -22,3 +22,6 @@ All require unique visual direction, play controls, deterministic seed where use
 
 ## Implementation milestone
 09 Recursive Squares: initial source implemented in engine-core/RecursiveSquares.kt and app/SquaresRenderer.kt. Counts 1/9/81/729/6561, reversible subdividing animation, palette and interactive control; original rules. Unit tests written, CI/device status in TEST_REPORT.md. Other 15 concepts remain planned.
+
+## Device feedback
+09 Recursive Squares: physical launch and visible GPU rendering through 6,561 tiles observed in owner recording; depth and palette changes and playback state observed. Foundation visual polish, precise transition timing, lifecycle and sustained performance still pending. Other concepts remain planned.

@@ -47,3 +47,6 @@ Use OS cryptographic randomness (32 bytes / 256 bits, hex encoded), private Term
 
 ## ADR-011 Proactive APK delivery
 Every dispatched APK build is accompanied by exact-run pinned all-in-one Termux command, including status monitoring, verified download, independent signer and package checks, build-specific folder, and installer launch. See mandatory handoff rule. Permanent key provisioned; actual separate encrypted backup remains unverified.
+
+## ADR-012 Export capability gate after device test
+720x1280@30 is the initial advertised portrait candidate, not guaranteed. Probe actual surface encoder configuration, drain/mux, file decode and dimensions. Query 1920x1080 landscape separately; only if actual encode and playback succeeds, evaluate rotated canvas plus MP4 orientation metadata and target-platform compatibility (not equivalent to native portrait coded dimensions). Software fallback only after measured performance and licensing review. 1080x1920 direct portrait reported unsupported by all queried encoders; no promise of 1080p60. Measure preview frame times independently of screen-recording frame rate.

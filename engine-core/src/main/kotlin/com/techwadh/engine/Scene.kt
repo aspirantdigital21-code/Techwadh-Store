@@ -5,7 +5,7 @@ data class SceneDescriptor(val id: String, val title: String, val schemaVersion:
 }
 
 /** Engine-thread-owned independent scene; render snapshots should be immutable. */
-interface Scene<S> : AutoCloseable {
+interface Scene<out S> : AutoCloseable {
     val descriptor: SceneDescriptor
     fun reset(seed: Long)
     fun step(tick: Long, dtSeconds: Double)

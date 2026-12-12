@@ -20,6 +20,11 @@ class MainActivity : Activity() {
     private var surface: GLSurfaceView? = null
     private var renderer: SquaresRenderer? = null
     private var playing=true
+    private var sceneId="recursive-squares"
+    private var parameterBar:SeekBar?=null
+    private var speedBar:SeekBar?=null
+    private var parameterText:TextView?=null
+    private var speedText:TextView?=null
     private var look=StudioLook()
     private lateinit var state: TextView
     private lateinit var gpu: TextView
@@ -69,24 +74,26 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val prefs=getSharedPreferences("studio",MODE_PRIVATE)
         look=StudioLook(prefs.getInt("bg",look.background),prefs.getInt("a",look.first),prefs.getInt("b",look.second),prefs.getInt("style",0).coerceIn(0,4),prefs.getInt("backdrop",1).coerceIn(0,3))
+        sceneId=prefs.getString("scene","recursive-squares")?.takeIf{it=="recursive-squares"||it=="multiplication-reactor"}?:"recursive-squares"
         val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL; background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xff0b1220.toInt(),0xff111e35.toInt()));setPadding(dp(16),dp(10),dp(16),dp(10))}
         if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener{v,i->val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout());v.setPadding(b.left+dp(16),b.top+dp(10),b.right+dp(16),b.bottom+dp(10));i}
         setContentView(root)
         val header=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
-        heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));heading.addView(label("Recursive Squares",22f,ink,true))
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B02",12f,muted,true));root.addView(header)
+        heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(if(sceneId=="recursive-squares")"Recursive Squares" else "Multiplication Reactor",21f,ink,true);heading.addView(sceneTitle)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B03",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
-        info.addView(label("GEOMETRY / 09",10f,accent,true));root.addView(info)
+        val category=label(if(sceneId=="recursive-squares")"GEOMETRY / 09" else "PARTICLES / 07",10f,accent,true);info.addView(category);root.addView(info)
+        val library=label("CONCEPT LIBRARY  ·  2 available  ›",13f,accent,true).apply{gravity=Gravity.CENTER_VERTICAL;minHeight=dp(44);setPadding(dp(12),0,dp(12),0);background=rounded(panel,12);isClickable=true;isFocusable=true};root.addView(library)
         val am=getSystemService(ActivityManager::class.java)
         gpu=label("Initializing GPU…",10f,muted).apply{maxLines=3}
         val preview=FrameLayout(this).apply{background=rounded(0xff0a1020.toInt(),16,0xff31425c.toInt());setPadding(dp(1),dp(1),dp(1),dp(1))}
         root.addView(preview,LinearLayout.LayoutParams(-1,0,1.1f))
         if(am.deviceConfigurationInfo.reqGlEsVersion>=0x30000){
             val view=GLSurfaceView(this)
-            val engine=SquaresRenderer{frame,report->runOnUiThread{if(!isDestroyed){state.text=java.text.NumberFormat.getIntegerInstance().format(frame.count)+" tiles  ·  Level "+frame.depth;gpu.text=report}}}
+            val engine=SquaresRenderer(sceneId){id,metric,report->runOnUiThread{if(!isDestroyed&&id==sceneId){state.text=metric;gpu.text=report}}}
             renderer=engine;surface=view
             view.setEGLContextClientVersion(3);view.setEGLConfigChooser(8,8,8,8,0,0);view.setPreserveEGLContextOnPause(false);view.setRenderer(engine)
             preview.addView(view,FrameLayout.LayoutParams(-1,-1));send{it.setLook(look)}
@@ -107,28 +114,55 @@ class MainActivity : Activity() {
         playButton=action(playRow,"Pause",true){playing=!playing;playButton.text=if(playing)"Pause" else "Play";val p=playing;send{it.setPlaying(p)}}
         action(playRow,"Restart"){send{it.reset()}}
         action(playRow,"Diagnostics"){startActivity(Intent(this,DiagnosticsActivity::class.java))}
-        fun slider(title:String,maxValue:Int,initial:Int,changed:(Int)->String){
+        fun slider(title:String,maxValue:Int,initial:Int,parameter:Boolean,changed:(Int)->String){
             val text=label(title,13f,muted);controls.addView(text)
-            controls.addView(SeekBar(this).apply{max=maxValue;progress=initial;contentDescription=title;progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent)
+            val bar=SeekBar(this).apply{max=maxValue;progress=initial;contentDescription=title;progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent)
                 setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
                     override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){if(fromUser)text.text=changed(p)}
                     override fun onStartTrackingTouch(s:SeekBar?)=Unit
                     override fun onStopTrackingTouch(s:SeekBar?)=Unit
                 })
-            })
+            }
+            controls.addView(bar)
+            if(parameter){parameterBar=bar;parameterText=text}else{speedBar=bar;speedText=text}
         }
-        slider("Max depth 4  ·  6,561 tiles",4,4){p->playing=false;playButton.text="Play";send{it.setDepth(p)};val n=com.techwadh.engine.RecursiveSquares.side(p);"Max depth "+p+"  ·  "+java.text.NumberFormat.getIntegerInstance().format(n*n)+" tiles"}
-        slider("Speed 1.0×",7,3){p->val speed=(p+1)*0.25;send{it.setSpeed(speed)};"Speed "+speed+"×"}
+        fun parameterLabel(p:Int):String {
+            if(sceneId=="multiplication-reactor")return "Particle cap  ·  "+intArrayOf(64,128,256,512,1024)[p]
+            val n=com.techwadh.engine.RecursiveSquares.side(p)
+            return "Max depth "+p+"  ·  "+java.text.NumberFormat.getIntegerInstance().format(n*n)+" tiles"
+        }
+        val initial=if(sceneId=="recursive-squares")4 else 3
+        slider(parameterLabel(initial),4,initial,true){p->
+            if(sceneId=="recursive-squares"){playing=false;playButton.text="Play"}
+            send{it.setDepth(p)};parameterLabel(p)
+        }
+        slider("Speed 1.0×",7,3,false){p->val speed=(p+1)*0.25;send{it.setSpeed(speed)};"Speed "+speed+"×"}
+        library.setOnClickListener{
+            choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor"),if(sceneId=="recursive-squares")0 else 1){i->
+                val id=if(i==0)"recursive-squares" else "multiplication-reactor"
+                if(id!=sceneId){
+                    sceneId=id;prefs.edit().putString("scene",id).apply()
+                    sceneTitle.text=if(i==0)"Recursive Squares" else "Multiplication Reactor"
+                    category.text=if(i==0)"GEOMETRY / 09" else "PARTICLES / 07"
+                    state.text="Loading scene…";playing=true;playButton.text="Pause"
+                    val p=if(i==0)4 else 3
+                    parameterBar?.progress=p;parameterText?.text=parameterLabel(p)
+                    parameterBar?.contentDescription=if(i==0)"Maximum subdivision depth" else "Particle limit"
+                    speedBar?.progress=3;speedText?.text="Speed 1.0×"
+                    send{it.select(id)}
+                }
+            }
+        }
         section("LOOK & FEEL")
         lookSummary=label("",13f,muted);controls.addView(lookSummary)
         val r1=row()
-        action(r1,"Style"){choose("Tile material",StudioLook.styles,look.style){applyLook(look.copy(style=it))}}
+        action(r1,"Style"){choose("Scene material",StudioLook.styles,look.style){applyLook(look.copy(style=it))}}
         action(r1,"Background"){choose("Background preset",StudioLook.backgrounds.map{it.first},-1){applyLook(look.copy(background=StudioLook.backgrounds[it].second))}}
         action(r1,"Backdrop"){choose("Background style",StudioLook.backdrops,look.backdrop){applyLook(look.copy(backdrop=it))}}
         val r2=row()
-        action(r2,"Palette"){choose("Tile palette",listOf("Aurora","Sunset","Lagoon","Gold","Silver","Amethyst"),-1){val p=StudioLook.palettes[it];applyLook(look.copy(first=p.first,second=p.second))}}
-        action(r2,"Color A"){colorDialog("First tile color",look.first){applyLook(look.copy(first=it))}}
-        action(r2,"Color B"){colorDialog("Second tile color",look.second){applyLook(look.copy(second=it))}}
+        action(r2,"Palette"){choose("Scene palette",listOf("Aurora","Sunset","Lagoon","Gold","Silver","Amethyst"),-1){val p=StudioLook.palettes[it];applyLook(look.copy(first=p.first,second=p.second))}}
+        action(r2,"Color A"){colorDialog("First scene color",look.first){applyLook(look.copy(first=it))}}
+        action(r2,"Color B"){colorDialog("Second scene color",look.second){applyLook(look.copy(second=it))}}
         val r3=row()
         action(r3,"Custom BG"){colorDialog("Custom background",look.background){applyLook(look.copy(background=it))}}
         action(r3,"Reset look"){applyLook(StudioLook())}

@@ -3,18 +3,23 @@ package com.techwadh.store
 import android.graphics.Color
 import android.opengl.GLES30 as G
 import android.opengl.GLSurfaceView
-import com.techwadh.engine.FixedStepClock
-import com.techwadh.engine.RecursiveSquares
+import com.techwadh.engine.StudioSession
 import com.techwadh.engine.SquareFrame
+import com.techwadh.engine.ParticleFrame
+import com.techwadh.engine.ParticleReactor
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 /** GL thread owns simulation and GPU objects. Context recreation rebuilds all objects.
  * A single instanced draw generates every tile without per-tile CPU allocation.
  */
-class SquaresRenderer(private val report: (SquareFrame, String) -> Unit) : GLSurfaceView.Renderer {
-    private val clock = FixedStepClock()
-    private val scene = RecursiveSquares()
+class SquaresRenderer(initialId:String, private val report: (String, String, String) -> Unit) : GLSurfaceView.Renderer {
+    private val session=StudioSession(initialId)
+    private var particleVbo=0
+    private val particleData=ByteBuffer.allocateDirect(ParticleReactor.CAPACITY*12).order(ByteOrder.nativeOrder()).asFloatBuffer()
+    private var uAngle=-1
     private var program = 0
     private var vao = 0
     private var width = 1
@@ -23,7 +28,6 @@ class SquaresRenderer(private val report: (SquareFrame, String) -> Unit) : GLSur
     private var lastReport = 0L
     private var gpu = ""
     private var failure = ""
-    private var seed = 0L
     private var uSide = -1
     private var uMix = -1
     private var uAspect = -1
@@ -36,11 +40,12 @@ class SquaresRenderer(private val report: (SquareFrame, String) -> Unit) : GLSur
     fun setLook(value: StudioLook) { look = value }
     private fun color(location: Int, c: Int) = G.glUniform3f(location, Color.red(c)/255f, Color.green(c)/255f, Color.blue(c)/255f)
 
-    fun setPlaying(value: Boolean) { scene.playing = value; last = 0 }
-    fun setDepth(value: Int) { scene.maxDepth = value; scene.seek(value); scene.playing = false; last = 0 }
-    fun setSpeed(value: Double) { scene.speed = value }
-    fun reset() { scene.reset(seed); clock.reset(); last = 0 }
-    fun nextPalette() { seed++; scene.reset(seed); clock.reset(); last = 0 }
+    fun setPlaying(value: Boolean) { session.playing=value;last=0 }
+    fun setDepth(value: Int) { session.parameter(value);last=0 }
+    fun setSpeed(value: Double) { session.speed=value }
+    fun reset() { session.reset();last=0 }
+    fun select(id:String){session.switchTo(id);reportedDepth=-1;resumeClock()}
+    fun closeScene(){session.close()}
     fun resumeClock() { last = 0; sampleStart=0; sampleFrames=0; sampleWorst=0.0 }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -62,6 +67,15 @@ class SquaresRenderer(private val report: (SquareFrame, String) -> Unit) : GLSur
             uBackdrop=G.glGetUniformLocation(program,"uBackdrop"); uPass=G.glGetUniformLocation(program,"uPass")
             val names = IntArray(1); G.glGenVertexArrays(1,names,0); vao=names[0]
             check(vao != 0) { "VAO allocation failed" }
+            uAngle=G.glGetUniformLocation(program,"uAngle")
+            G.glBindVertexArray(vao)
+            G.glGenBuffers(1,names,0);particleVbo=names[0]
+            check(particleVbo!=0){"Particle buffer allocation failed"}
+            G.glBindBuffer(G.GL_ARRAY_BUFFER,particleVbo)
+            G.glBufferData(G.GL_ARRAY_BUFFER,ParticleReactor.CAPACITY*12,null,G.GL_DYNAMIC_DRAW)
+            G.glVertexAttribPointer(0,3,G.GL_FLOAT,false,12,0)
+            G.glEnableVertexAttribArray(0);G.glVertexAttribDivisor(0,1)
+            G.glBindVertexArray(0);G.glBindBuffer(G.GL_ARRAY_BUFFER,0)
         } catch (e: Exception) {
             if (program != 0) G.glDeleteProgram(program)
             program=0; failure="Renderer error: " + (e.message ?: e.javaClass.simpleName)
@@ -73,7 +87,7 @@ class SquaresRenderer(private val report: (SquareFrame, String) -> Unit) : GLSur
     }
     override fun onDrawFrame(gl: GL10?) {
         val now=System.nanoTime()
-        if (last != 0L && program != 0) clock.advanceLive((now-last).coerceAtLeast(0)) { tick,dt -> scene.step(tick,dt) }
+        if (last != 0L && program != 0) session.advanceLive((now-last).coerceAtLeast(0))
         if (last != 0L) {
             if (sampleStart == 0L) sampleStart = last
             sampleFrames++
@@ -85,23 +99,39 @@ class SquaresRenderer(private val report: (SquareFrame, String) -> Unit) : GLSur
             }
         }
         last=now
-        val frame=scene.snapshot()
+        val frame=session.snapshot()
         G.glClear(G.GL_COLOR_BUFFER_BIT)
         if (program != 0) {
             G.glUseProgram(program); G.glBindVertexArray(vao)
-            G.glUniform1i(uSide,frame.side); G.glUniform1f(uMix,frame.fraction)
             G.glUniform2f(uAspect,minOf(1f,height.toFloat()/width),minOf(1f,width.toFloat()/height))
-            G.glUniform1i(uPalette,frame.palette)
             color(uA,look.first); color(uB,look.second); color(uBg,look.background)
             G.glUniform1i(uStyle,look.style); G.glUniform1i(uBackdrop,look.backdrop)
             G.glUniform1i(uPass,0); G.glDrawArrays(G.GL_TRIANGLE_STRIP,0,4)
-            G.glUniform1i(uPass,1)
-            G.glDrawArraysInstanced(G.GL_TRIANGLE_STRIP,0,4,frame.count)
+            when(frame){
+                is SquareFrame->{
+                    G.glUniform1i(uSide,frame.side);G.glUniform1f(uMix,frame.fraction)
+                    G.glUniform1i(uPass,1);G.glDrawArraysInstanced(G.GL_TRIANGLE_STRIP,0,4,frame.count)
+                }
+                is ParticleFrame->{
+                    G.glUniform1f(uAngle,frame.angle);G.glUniform1i(uPass,2);G.glDrawArrays(G.GL_TRIANGLE_STRIP,0,4)
+                    particleData.clear();particleData.put(frame.packed);particleData.flip()
+                    G.glBindBuffer(G.GL_ARRAY_BUFFER,particleVbo)
+                    G.glBufferSubData(G.GL_ARRAY_BUFFER,0,frame.count*12,particleData)
+                    G.glUniform1i(uPass,3);G.glDrawArraysInstanced(G.GL_TRIANGLE_STRIP,0,4,frame.count)
+                    G.glBindBuffer(G.GL_ARRAY_BUFFER,0)
+                }
+            }
             G.glBindVertexArray(0)
         }
-        if (frame.depth != reportedDepth || now-lastReport >= 500_000_000L) {
-            lastReport=now; reportedDepth=frame.depth
-            report(frame,if (failure.isEmpty()) gpu + "\n" + stats else failure)
+        val metric=when(frame){is SquareFrame->frame.depth;is ParticleFrame->frame.count;else->0}
+        if(metric!=reportedDepth && now-lastReport>=100_000_000L || now-lastReport>=500_000_000L){
+            lastReport=now;reportedDepth=metric
+            val title=when(frame){
+                is SquareFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" tiles  ·  Level "+frame.depth
+                is ParticleFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" / "+frame.limit+" particles  ·  "+frame.hits+" hits"
+                else->""
+            }
+            report(session.id,title,if(failure.isEmpty())gpu+"\n"+stats else failure)
         }
     }
     private fun shader(type: Int, source: String): Int {
@@ -115,6 +145,7 @@ class SquaresRenderer(private val report: (SquareFrame, String) -> Unit) : GLSur
             #version 300 es
             precision highp float;
             precision highp int;
+            layout(location=0) in vec3 aParticle;
             uniform int uSide;
             uniform float uMix;
             uniform vec2 uAspect;
@@ -125,6 +156,8 @@ class SquaresRenderer(private val report: (SquareFrame, String) -> Unit) : GLSur
             void main() {
                 vec2 corner = vec2(float(gl_VertexID & 1),float((gl_VertexID >> 1) & 1));
                 if(uPass==0){gl_Position=vec4(corner*2.0-1.0,0.0,1.0);vUv=corner;vGrid=corner;vLight=1.0;return;}
+                if(uPass==2){gl_Position=vec4((corner*2.0-1.0)*uAspect,0.0,1.0);vUv=corner;vGrid=corner;vLight=1.0;return;}
+                if(uPass==3){vec2 p=aParticle.xy+(corner*2.0-1.0)*0.014;gl_Position=vec4(p*uAspect,0.0,1.0);vUv=corner;vGrid=vec2(aParticle.z);vLight=1.0;return;}
                 ivec2 tile=ivec2(gl_InstanceID % uSide,gl_InstanceID / uSide);
                 float side=float(uSide);
                 vec2 fine=(vec2(tile)+0.5)/side;
@@ -145,6 +178,7 @@ class SquaresRenderer(private val report: (SquareFrame, String) -> Unit) : GLSur
             precision highp int;
             uniform int uPalette;
             uniform vec3 uA,uB,uBg;
+            uniform float uAngle;
             uniform int uPass,uStyle,uBackdrop;
             in vec2 vUv;
             in vec2 vGrid;
@@ -157,6 +191,27 @@ class SquaresRenderer(private val report: (SquareFrame, String) -> Unit) : GLSur
                     if(uBackdrop==2)c=mix(uBg*0.58,min(vec3(1.0),uBg*1.22+0.05),vUv.y);
                     if(uBackdrop==3){vec2 g=abs(fract(vUv*vec2(18.0,24.0))-0.5);float line=smoothstep(0.465,0.49,max(g.x,g.y));c=mix(uBg,mix(uBg,vec3(0.65),0.25),line);}
                     fragColor=vec4(c,1.0);return;
+                }
+                if(uPass==2){
+                    vec2 p=vUv*2.0-1.0;float d=length(p);float a=atan(p.y,p.x);
+                    float gear=0.215+0.035*cos(12.0*(a-uAngle));
+                    float ring=1.0-smoothstep(0.005,0.012,abs(d-0.86));
+                    float rim=1.0-smoothstep(0.005,0.013,abs(d-gear));
+                    if(d>gear && ring<0.01 && rim<0.01)discard;
+                    vec3 c=mix(uBg*0.65,uB*0.58,0.4+0.5*cos(a-uAngle));
+                    if(d<0.10)c=mix(c,uA,0.65);
+                    c=mix(c,uA,max(ring,rim));fragColor=vec4(c,1.0);return;
+                }
+                if(uPass==3){
+                    vec2 p=vUv*2.0-1.0;float d=length(p);if(d>1.0)discard;
+                    vec3 c=mix(uA,uB,vGrid.x);
+                    float z=sqrt(max(0.0,1.0-d*d));
+                    float lit=clamp(dot(vec3(p,z),normalize(vec3(-0.5,0.7,1.0))),0.0,1.0);
+                    if(uStyle==0)c*=0.45+0.65*lit;
+                    else if(uStyle==2)c=mix(c*0.65,vec3(1.0),pow(lit,12.0)*0.65);
+                    else if(uStyle==3)c=mix(c*0.42,c*1.4,smoothstep(0.55,1.0,d));
+                    else if(uStyle==4){if(d<0.72)discard;}
+                    fragColor=vec4(clamp(c,0.0,1.0),1.0);return;
                 }
                 float gradient=clamp((vGrid.x+vGrid.y)*0.5,0.0,1.0);
                 vec3 c=mix(uA,uB,gradient);

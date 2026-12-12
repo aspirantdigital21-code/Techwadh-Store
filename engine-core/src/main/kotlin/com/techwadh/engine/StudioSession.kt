@@ -1,0 +1,38 @@
+package com.techwadh.engine
+
+/** Single-owner scene runtime. Replacement closes the previous scene, resets the tick
+ * clock and starts the next scene with a stable seed. No Android dependencies. */
+class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
+    private val registry=SceneRegistry<Any>(listOf(
+        SceneDescriptor("recursive-squares","Recursive Squares",1) to {RecursiveSquares()},
+        SceneDescriptor("multiplication-reactor","Multiplication Reactor",1) to {ParticleReactor()}
+    ))
+    val descriptors get()=registry.descriptors
+    private var active:Scene<Any>?=null
+    private val clock=FixedStepClock()
+    var playing=true
+    var speed=1.0
+        set(value){require(value in 0.25..2.0);field=value}
+    val id get()=checkNotNull(active).descriptor.id
+    val tick get()=clock.tick
+    init {switchTo(initialId)}
+    fun switchTo(id:String){
+        if(active?.descriptor?.id==id)return
+        val next=registry.create(id)
+        try{next.reset(0)}catch(e:Exception){next.close();throw e}
+        active?.close();active=next;clock.reset();playing=true;speed=1.0
+    }
+    fun reset(){checkNotNull(active).reset(0);clock.reset()}
+    fun parameter(index:Int){
+        require(index in 0..4)
+        when(val s=active){
+            is RecursiveSquares->{s.maxDepth=index;s.seek(index);playing=false}
+            is ParticleReactor->{s.limit=intArrayOf(64,128,256,512,1024)[index]}
+        }
+    }
+    private fun step(t:Long,dt:Double){if(playing)checkNotNull(active).step(t,dt*speed)}
+    fun advanceLive(ns:Long){if(playing)clock.advanceLive(ns,::step)}
+    fun advanceOffline(ticks:Int){if(playing)clock.advanceOffline(ticks,::step)}
+    fun snapshot():Any=checkNotNull(active).snapshot()
+    override fun close(){active?.close();active=null;clock.reset()}
+}

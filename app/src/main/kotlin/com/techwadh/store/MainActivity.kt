@@ -31,10 +31,44 @@ class MainActivity : Activity() {
     private var surface: GLSurfaceView? = null
     private var renderer: SquaresRenderer? = null
     private var playing=true
-    private var exportCancel:java.util.concurrent.atomic.AtomicBoolean?=null
     private var activityStarted=false
-    private fun exportScene(layers:TextLayers){
-        if(exportCancel!=null)return
+    private var exportPaused=false
+    private var exportStatusLabel:TextView?=null
+    private var captureLabel:TextView?=null
+    private val monitor=android.os.Handler(android.os.Looper.getMainLooper())
+    private val refreshJobs=object:Runnable{
+        override fun run(){
+            if(!activityStarted)return
+            val s=ExportJobs.status;val c=LiveCapture.state
+            if(s.active&&!exportPaused){surface?.onPause();StudioRuntime.setVisible(false);exportPaused=true}
+            if(!s.active&&exportPaused){exportPaused=false;StudioRuntime.setVisible(true);surface?.onResume();send{it.resumeClock()}}
+            exportStatusLabel?.text=if(s.active)s.message+" · "+s.percent+"%" else s.message
+            captureLabel?.text=if(c.active)"Recording · "+c.frames/30+" s" else if(c.saving)"Saving take…" else c.message.ifBlank{"Live session idle"}
+            monitor.postDelayed(this,400)
+        }
+    }
+    private fun showExportStatus(){
+        val s=ExportJobs.status
+        val b=AlertDialog.Builder(this).setTitle("Video export").setMessage(s.message+(if(s.active)" · "+s.percent+"%" else s.result?.let{"\n"+it.name+"\nMovies/TechWadh Store"}?:"")).setNegativeButton("Close",null)
+        if(s.active)b.setPositiveButton("Cancel export"){_,_->ExportJobs.cancel()}
+        else s.result?.let{out->
+            b.setPositiveButton("Play"){_,_->runCatching{startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(out.uri,"video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}.onFailure{Toast.makeText(this,"Open video in Gallery",Toast.LENGTH_SHORT).show()}}
+            b.setNeutralButton("Share"){_,_->runCatching{startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM,out.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Share MP4"))}}
+        }
+        b.show()
+    }
+    private fun startTake(){
+        if(ExportJobs.status.active||LiveCapture.state.active||LiveCapture.state.saving)return
+        if(surface==null){Toast.makeText(this,"OpenGL ES 3 required",Toast.LENGTH_SHORT).show();return}
+        AlertDialog.Builder(this).setTitle("Record live session")
+            .setMessage("Captures actual simulation states at up to 30 FPS, including changes to design, colors, text and volume. No microphone or Android UI. Stop from System tab. A successful new take replaces the previous capture; exported MP4s are preserved. Leaving the app stops and saves the take.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Start"){_,_->
+                runCatching{LiveCapture.start(this)}.onSuccess{collapsed=true;panelUpdate?.invoke(true)}.onFailure{Toast.makeText(this,it.message?:"Capture failed",Toast.LENGTH_LONG).show()}
+            }.show()
+    }
+    private fun exportScene(layers:TextLayers,recorded:LiveCapture.Take?=null){
+        if(ExportJobs.status.active){showExportStatus();return}
+        if(LiveCapture.state.active||LiveCapture.state.saving){Toast.makeText(this,"Stop and save recording first",Toast.LENGTH_SHORT).show();return}
         if(Build.VERSION.SDK_INT<29||surface==null){Toast.makeText(this,"Export requires Android 10+ and OpenGL ES 3",Toast.LENGTH_LONG).show();return}
         val prefs=getSharedPreferences("studio",MODE_PRIVATE)
         val form=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(8),dp(20),dp(8))}
@@ -42,50 +76,42 @@ class MainActivity : Activity() {
             form.addView(label(name,13f,muted))
             val s=Spinner(this);s.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,items);s.setSelection(index.coerceIn(items.indices));form.addView(s);return s
         }
-        val profiles=SceneExporter.profiles
+        val profiles=SceneExporter.profiles.filter{recorded==null||it.fps==30}
         val res=selector("Resolution / frame rate · 9:16",profiles.map{it.title},prefs.getInt("export-profile",0))
         val codec=selector("Video codec",listOf("H.264 / AVC","H.265 / HEVC"),prefs.getInt("export-codec",0))
-        val durations=listOf(5,10,15,20,30)
-        val length=selector("Duration",durations.map{it.toString()+" seconds"},prefs.getInt("export-duration",1))
-        val audio=CheckBox(this).apply{text="Include conceptual audio";isChecked=soundEnabled;setTextColor(ink)}
+        val durations=listOf(5,10,15,20,30,60,120,300,600)
+        val length=if(recorded==null)selector("Duration",durations.map{if(it<60)it.toString()+" seconds" else (it/60).toString()+" minutes"}+listOf("Custom seconds"),prefs.getInt("export-duration",1)) else null
+        val custom=EditText(this).apply{hint="Custom seconds (1–3600)";inputType=android.text.InputType.TYPE_CLASS_NUMBER;visibility=View.GONE};form.addView(custom)
+        length?.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener{
+            override fun onItemSelected(parent:android.widget.AdapterView<*>?,v:View?,position:Int,id:Long){custom.visibility=if(position==durations.size)View.VISIBLE else View.GONE}
+            override fun onNothingSelected(parent:android.widget.AdapterView<*>?)=Unit
+        }
+        if(recorded!=null)form.addView(label("Saved take · "+recorded.frames+" timeline frames · "+recorded.seconds+" s output (end padding under 1 s)",13f,muted))
+        val audio=CheckBox(this).apply{text="Include conceptual audio";isChecked=recorded!=null||soundEnabled;setTextColor(ink)}
         form.addView(audio)
-        val gainLabel=label("Export sound volume · "+volume+"%",13f,muted);form.addView(gainLabel)
-        val gain=SeekBar(this).apply{max=100;progress=volume;contentDescription="Export sound volume"}
-        form.addView(gain)
+        val initialGain=if(recorded!=null)100 else volume
+        val gainLabel=label("Export sound volume · "+initialGain+"%",13f,muted);form.addView(gainLabel)
+        val gain=SeekBar(this).apply{max=100;progress=initialGain;contentDescription="Export sound volume"};form.addView(gain)
         gain.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
             override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){gainLabel.text="Export sound volume · "+p+"%"}
             override fun onStartTrackingTouch(s:SeekBar?)=Unit
             override fun onStopTrackingTouch(s:SeekBar?)=Unit
         })
-        form.addView(label("Starts from initial scene. Higher resolutions are experimental. Keep app open.",12f,muted))
-        val formScroll=ScrollView(this).apply{addView(form)}
-        AlertDialog.Builder(this).setTitle("Export MP4 · 9:16").setView(formScroll)
-            .setNegativeButton("Cancel",null).setPositiveButton("Export"){_,_->
-                prefs.edit().putInt("export-profile",res.selectedItemPosition).putInt("export-codec",codec.selectedItemPosition).putInt("export-duration",length.selectedItemPosition).apply()
-                val request=SceneExporter.Request(sceneId,look,variant,parameterBar?.progress?:defaultParameter(),((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width),profiles[res.selectedItemPosition],durations[length.selectedItemPosition],if(codec.selectedItemPosition==0)"video/avc" else "video/hevc",audio.isChecked,gain.progress/100f)
-                if(exportCancel!=null)return@setPositiveButton
-                val cancel=java.util.concurrent.atomic.AtomicBoolean(false);exportCancel=cancel
-                val content=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(12),dp(24),dp(12))}
-                val info=label("Rendering 0%",15f);content.addView(info)
-                val bar=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100};content.addView(bar,LinearLayout.LayoutParams(-1,-2))
-                val dialog=AlertDialog.Builder(this).setTitle("Exporting scene").setView(content).setCancelable(false).setNegativeButton("Cancel",null).create()
-                dialog.show();dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener{cancel.set(true);info.text="Cancelling…";it.isEnabled=false}
-                surface?.onPause()
-                val context=applicationContext
-                Thread({
-                    val result=runCatching{SceneExporter.run(context,request,cancel){p->runOnUiThread{if(!isDestroyed&&!cancel.get()){bar.progress=p;info.text=(if(p<82)"Rendering video " else if(p<92)"Encoding audio " else "Validating MP4 ")+p+"%"}}}}
-                    runOnUiThread{
-                        exportCancel=null
-                        if(!isDestroyed){dialog.dismiss();if(activityStarted){surface?.onResume();send{it.resumeClock()}}
-                            result.onSuccess{out->
-                                if(activityStarted)AlertDialog.Builder(this).setTitle("MP4 saved").setMessage(out.name+"\nMovies/TechWadh Store\n"+out.frames+" frames · "+out.bytes+" bytes · "+(if(request.audio)"AAC audio" else "silent video"))
-                                    .setPositiveButton("Play"){_,_->runCatching{startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(out.uri,"video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}.onFailure{Toast.makeText(this,"Open video in Gallery",Toast.LENGTH_SHORT).show()}}
-                                    .setNeutralButton("Share"){_,_->startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM,out.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Share MP4"))}.setNegativeButton("Done",null).show()
-                            }.onFailure{err->if(activityStarted)AlertDialog.Builder(this).setTitle(if(cancel.get())"Export cancelled" else "Export failed").setMessage(err.message?:err.javaClass.simpleName).setPositiveButton("OK",null).show()}
-                        }
-                    }
-                },"SceneExport").start()
-            }.show()
+        form.addView(label(if(recorded==null)"Quick export starts from initial scene and uses fixed settings. Longer/high-resolution exports are experimental. Background export supported; keep sufficient storage." else "Uses recorded scene states and recorded volume changes. Slow preview may repeat frames. Background export supported.",12f,muted))
+        val dialog=AlertDialog.Builder(this).setTitle(if(recorded==null)"Quick export · 9:16" else "Export recorded session · 9:16").setView(ScrollView(this).apply{addView(form)}).setNegativeButton("Cancel",null).setPositiveButton("Export",null).create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            val seconds=recorded?.seconds?:length?.selectedItemPosition?.let{if(it==durations.size)custom.text.toString().toIntOrNull() else durations[it]}
+            if(seconds==null||seconds !in 1..3600){custom.error="Enter 1–3600 seconds";return@setOnClickListener}
+            prefs.edit().putInt("export-profile",res.selectedItemPosition).putInt("export-codec",codec.selectedItemPosition).putInt("export-duration",length?.selectedItemPosition?:1).apply()
+            val request=SceneExporter.Request(sceneId,look,variant,parameterBar?.progress?:defaultParameter(),((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width),profiles[res.selectedItemPosition],seconds,if(codec.selectedItemPosition==0)"video/avc" else "video/hevc",audio.isChecked,gain.progress/100f,recorded)
+            surface?.onPause();StudioRuntime.setVisible(false);exportPaused=true
+            runCatching{ExportJobs.submit(this,request)}.onSuccess{
+                dialog.dismiss()
+                if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),84)
+                Toast.makeText(this,"Export started · you may minimize the app",Toast.LENGTH_SHORT).show()
+            }.onFailure{exportPaused=false;StudioRuntime.setVisible(true);surface?.onResume();send{it.resumeClock()};Toast.makeText(this,it.message?:"Export start failed",Toast.LENGTH_LONG).show()}
+        }
     }
     private var haptics=true
     private var soundEnabled=true
@@ -286,7 +312,7 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(sceneNames[sceneIndex()],21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B11",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B12",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(sceneCategories[sceneIndex()],10f,accent,true);info.addView(category);root.addView(info)
@@ -458,7 +484,18 @@ class MainActivity : Activity() {
         hapButton=action(audioRow,if(haptics)"Haptic ON" else "Haptic OFF"){haptics=!haptics;prefs.edit().putBoolean("haptics",haptics).apply();hapButton.text=if(haptics)"Haptic ON" else "Haptic OFF"}
         section("System")
         val exportRow=row()
-        action(exportRow,"Export MP4 · 9:16"){exportScene(textLayers)}
+        action(exportRow,"Quick export"){exportScene(textLayers)}
+        action(exportRow,"Export status"){showExportStatus()}
+        exportStatusLabel=label("No export running",12f,muted);current.addView(exportStatusLabel)
+        val captureRow=row()
+        action(captureRow,"Record live"){startTake()}
+        action(captureRow,"Stop & save"){LiveCapture.stop()}
+        captureLabel=label("Live session idle",12f,muted);current.addView(captureLabel)
+        val takeRow=row()
+        action(takeRow,"Export saved take"){
+            if(LiveCapture.state.active||LiveCapture.state.saving)Toast.makeText(this,"Stop and save first",Toast.LENGTH_SHORT).show()
+            else LiveCapture.latest(this)?.let{exportScene(textLayers,it)}?:Toast.makeText(this,"No saved take",Toast.LENGTH_SHORT).show()
+        }
         val gestureRow=row()
         lateinit var gestureToggle:TextView
         gestureToggle=action(gestureRow,if(gestureSettings.enabled)"Gestures ON" else "Gestures OFF"){
@@ -509,7 +546,7 @@ class MainActivity : Activity() {
         showTab("Play")
         applyLook(look)
     }
-    override fun onStart(){super.onStart();activityStarted=true;StudioRuntime.setVisible(true);if(exportCancel==null){surface?.onResume();send{it.resumeClock()}};backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}
-    override fun onStop(){activityStarted=false;exportCancel?.set(true);surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
-    override fun onDestroy(){exportCancel?.set(true);super.onDestroy()}
+    override fun onStart(){super.onStart();activityStarted=true;exportPaused=ExportJobs.status.active;StudioRuntime.setVisible(!exportPaused);if(!exportPaused){surface?.onResume();send{it.resumeClock()}}else surface?.onPause();monitor.removeCallbacks(refreshJobs);monitor.post(refreshJobs);backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}
+    override fun onStop(){activityStarted=false;monitor.removeCallbacks(refreshJobs);LiveCapture.stop();surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
+    override fun onDestroy(){monitor.removeCallbacks(refreshJobs);super.onDestroy()}
 }

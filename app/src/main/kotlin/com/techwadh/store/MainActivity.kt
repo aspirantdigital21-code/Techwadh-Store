@@ -2,63 +2,111 @@ package com.techwadh.store
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.Intent
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.graphics.Color
-import android.media.MediaCodecList
-import android.os.PowerManager
+import android.opengl.GLSurfaceView
+import android.view.Gravity
 import android.view.WindowInsets
+import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
-import com.techwadh.engine.FixedStepClock
 
-/** Diagnostic shell only; not the studio UI. No storage/network permissions. */
+/** Native studio preview; scene and controls stay separate from GL thread. */
 class MainActivity : Activity() {
+    private var surface: GLSurfaceView? = null
+    private var renderer: SquaresRenderer? = null
+    private var playing = true
+    private lateinit var playButton: Button
+    private lateinit var state: TextView
+    private lateinit var gpu: TextView
+    private val bg = Color.rgb(10,15,26)
+    private fun dp(n: Int) = (n * resources.displayMetrics.density + 0.5f).toInt()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 24)
-            setBackgroundColor(Color.rgb(13, 19, 32))
+        val root=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setBackgroundColor(bg)
+            setPadding(dp(16),dp(12),dp(16),dp(12))
         }
-        fun add(value: String, size: Float, color: Int = Color.WHITE) {
-            body.addView(TextView(this).apply {
-                text = value; textSize = size; setTextColor(color); setPadding(0, 8, 0, 8)
-            })
+        if (Build.VERSION.SDK_INT >= 30) root.setOnApplyWindowInsetsListener { v,i ->
+            val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(b.left+dp(16),b.top+dp(12),b.right+dp(16),b.bottom+dp(12)); i
         }
-        val scroll = ScrollView(this).apply { addView(body); setBackgroundColor(Color.rgb(13,19,32)) }
-        if (Build.VERSION.SDK_INT >= 30) {
-            scroll.setOnApplyWindowInsetsListener { view, insets ->
-                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                insets
-            }
+        setContentView(root)
+        fun label(s:String, size:Float, color:Int=Color.WHITE):TextView = TextView(this).apply {
+            text=s; textSize=size; setTextColor(color)
         }
-        setContentView(scroll)
-        add("TECHWADH / STUDIO", 26f)
-        add("Foundation diagnostics · no renderer benchmark yet", 15f, 0xff80cbc4.toInt())
-        val am = getSystemService(ActivityManager::class.java)
-        val memory = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-        val clock = FixedStepClock()
-        add("Device: ${Build.MANUFACTURER} ${Build.MODEL}\nSDK: ${Build.VERSION.SDK_INT}\nABI: ${Build.SUPPORTED_ABIS.joinToString()}\nRAM: ${memory.totalMem / 1048576} MiB\nDeclared GLES: ${am.deviceConfigurationInfo.glEsVersion}\nSimulation target: ${clock.hz} Hz", 16f)
-        if (Build.VERSION.SDK_INT >= 29) {
-            add("Thermal status: ${getSystemService(PowerManager::class.java).currentThermalStatus}", 16f)
-        }
-        val output = TextView(this).apply { text = "Querying codec declarations…"; textSize = 15f; setTextColor(Color.WHITE) }
-        body.addView(output)
-        Thread {
-            val report = runCatching {
-                MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { it.isEncoder }.flatMap { info ->
-                    info.supportedTypes.filter { it.equals("video/avc", true) || it.equals("video/hevc", true) }.mapNotNull { type ->
-                        runCatching {
-                            val caps = info.getCapabilitiesForType(type).videoCapabilities
-                            "${info.name} / $type\n720x1280@30: ${caps.areSizeAndRateSupported(720,1280,30.0)}\n1080x1920@30: ${caps.areSizeAndRateSupported(1080,1920,30.0)}\n1080x1920@60: ${caps.areSizeAndRateSupported(1080,1920,60.0)}"
-                        }.getOrNull()
+        val muted=0xffa6b3cc.toInt()
+        root.addView(label("TECHWADH / STUDIO",13f,0xff65e8d4.toInt()))
+        root.addView(label("Recursive Squares",27f))
+        root.addView(label("GEOMETRY LAB  /  01",12f,muted))
+        state=label("1 tile  •  Level 0",17f); root.addView(state)
+        gpu=label("Initializing GPU…",11f,muted).apply { maxLines=3 }
+        val am=getSystemService(ActivityManager::class.java)
+        if(am.deviceConfigurationInfo.reqGlEsVersion >= 0x30000) {
+            val view=GLSurfaceView(this)
+            val engine=SquaresRenderer { frame, info ->
+                runOnUiThread {
+                    if (!isDestroyed) {
+                        state.text=java.text.NumberFormat.getIntegerInstance().format(frame.count)+" tiles  •  Level "+frame.depth
+                        gpu.text=info
                     }
-                }.joinToString("\n\n").ifBlank { "No AVC/HEVC encoder reported" }
-            }.getOrElse { "Codec query failed: ${it.javaClass.simpleName}" }
-            runOnUiThread { if (!isFinishing && !isDestroyed) output.text = "Advertised encoder capabilities (not encoding tests)\n\n$report" }
-        }.start()
+                }
+            }
+            renderer=engine; surface=view
+            view.setEGLContextClientVersion(3); view.setEGLConfigChooser(8,8,8,8,0,0)
+            view.setPreserveEGLContextOnPause(false); view.setRenderer(engine)
+            root.addView(view,LinearLayout.LayoutParams(-1,0,1f).apply { topMargin=dp(8); bottomMargin=dp(8) })
+        } else {
+            root.addView(label("OpenGL ES 3.0 is not reported on this device. Diagnostics remain available.",16f),LinearLayout.LayoutParams(-1,0,1f))
+            gpu.text="GPU preview unavailable"
+        }
+        root.addView(gpu)
+        fun send(action:(SquaresRenderer)->Unit) { val e=renderer ?: return; surface?.queueEvent { action(e) } }
+        val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+        fun button(title:String, click:()->Unit):Button=Button(this).apply {
+            text=title; isAllCaps=false; setOnClickListener { click() }
+            row.addView(this,LinearLayout.LayoutParams(0,dp(48),1f))
+        }
+        playButton=button("Pause") { playing=!playing; playButton.text=if(playing)"Pause" else "Play"; send { it.setPlaying(playing) } }
+        button("Restart") { send { it.reset() } }
+        button("Palette") { send { it.nextPalette() } }
+        root.addView(row)
+        val depthLabel=label("Max level: 4  •  6,561 tiles",14f,muted)
+        root.addView(depthLabel)
+        root.addView(SeekBar(this).apply {
+            max=4; progress=4; contentDescription="Maximum subdivision level"
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean) {
+                    if(fromUser) {
+                        val n=com.techwadh.engine.RecursiveSquares.side(p)
+                        depthLabel.text="Max level: "+p+"  •  "+java.text.NumberFormat.getIntegerInstance().format(n*n)+" tiles"
+                        playing=false; playButton.text="Play"; send { it.setDepth(p) }
+                    }
+                }
+                override fun onStartTrackingTouch(s:SeekBar?)=Unit
+                override fun onStopTrackingTouch(s:SeekBar?)=Unit
+            })
+        })
+        val speedLabel=label("Speed: 1.0×",14f,muted); root.addView(speedLabel)
+        root.addView(SeekBar(this).apply {
+            max=7; progress=3; contentDescription="Animation speed"
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean) {
+                    if(fromUser) { val speed=(p+1)*0.25; speedLabel.text="Speed: "+speed+"×"; send { it.setSpeed(speed) } }
+                }
+                override fun onStartTrackingTouch(s:SeekBar?)=Unit
+                override fun onStopTrackingTouch(s:SeekBar?)=Unit
+            })
+        })
+        root.addView(Button(this).apply {
+            text="Device diagnostics"; isAllCaps=false
+            setOnClickListener { startActivity(Intent(this@MainActivity,DiagnosticsActivity::class.java)) }
+        },LinearLayout.LayoutParams(-1,dp(48)))
+        if(surface==null) { for(i in 0 until row.childCount) row.getChildAt(i).isEnabled=false }
     }
+    override fun onStart() { super.onStart(); surface?.onResume(); val e=renderer; if(e!=null)surface?.queueEvent { e.resumeClock() } }
+    override fun onStop() { surface?.onPause(); super.onStop() }
 }

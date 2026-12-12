@@ -1,6 +1,7 @@
 package com.techwadh.store
 
 import android.media.*
+import android.os.Build
 import android.opengl.EGL14 as E
 import android.opengl.EGLExt
 import android.opengl.GLES20 as G
@@ -67,13 +68,20 @@ object EncoderProbe {
                 e.selectTrack(0);var samples=0
                 while(e.sampleTime>=0){samples++;if(!e.advance())break}
                 check(samples==frames){"MP4 sample count "+samples}
-                val retriever=MediaMetadataRetriever()
-                val decode=try {
-                    retriever.setDataSource(file.absolutePath)
-                    val a=retriever.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST,64,64)
-                    val b=retriever.getScaledFrameAtTime(750_000,MediaMetadataRetriever.OPTION_CLOSEST,64,64)
-                    try {if(a==null||b==null)"decode inconclusive" else if(a.getPixel(32,32)==b.getPixel(32,32))"decoded frames identical" else "two distinct decoded frames"} finally {a?.recycle();b?.recycle()}
-                }catch(ex:Exception){"decode failed: "+ex.javaClass.simpleName}finally{retriever.release()}
+                val decode=if(Build.VERSION.SDK_INT<27){
+                    "decode preview skipped on API 26 (requires API 27+)"
+                }else{
+                    val retriever=MediaMetadataRetriever()
+                    var a:android.graphics.Bitmap?=null
+                    var b:android.graphics.Bitmap?=null
+                    try {
+                        retriever.setDataSource(file.absolutePath)
+                        a=retriever.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST,64,64)
+                        b=retriever.getScaledFrameAtTime(750_000,MediaMetadataRetriever.OPTION_CLOSEST,64,64)
+                        if(a==null||b==null)"decode inconclusive" else if(a.getPixel(32,32)==b.getPixel(32,32))"decoded frames identical" else "two distinct decoded frames"
+                    }catch(ex:Exception){"decode failed: "+ex.javaClass.simpleName}
+                    finally{a?.recycle();b?.recycle();retriever.release()}
+                }
                 return "PASS encode/mux · "+w+"×"+h+" @ "+fps+" · "+mime+" · "+samples+" frames · "+file.length()+" bytes\n"+c.name+" · "+((System.nanoTime()-start)/1_000_000)+" ms\n"+decode+"; scene export/playback not tested."
             } finally {e.release()}
         } finally {

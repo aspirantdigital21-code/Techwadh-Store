@@ -50,6 +50,12 @@ jobs:
           fi
           test -f "$sdk_root/platforms/android-35/android.jar"
           test -x "$sdk_root/build-tools/35.0.0/aapt2"
+      - name: Cache Gradle dependency downloads (trusted main only)
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: gradle-modules-v1-${{ runner.os }}-8.11.1-${{ hashFiles('**/*.gradle.kts', 'gradle.properties') }}
       - name: Resolve explicitly requested build
         shell: bash
         run: |
@@ -80,7 +86,7 @@ jobs:
             fi
           done <<< "$tags"$'\n'"$releases"
       - name: Compile, test, lint and assemble unsigned APK
-        run: gradle --no-daemon --stacktrace -PtechwadhBuild="$BUILD_NUMBER" :engine-core:test :app:lintRelease :app:assembleRelease
+        run: bash tools/ci/gradle-with-retry.sh --no-daemon --stacktrace -PtechwadhBuild="$BUILD_NUMBER" :engine-core:test :app:lintRelease :app:assembleRelease
       - name: Sign and verify APK
         shell: bash
         env:

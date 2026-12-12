@@ -101,3 +101,6 @@ bash -n "$TMP"
 bash "$TMP" "$BUILD" "$RUN" "$REF"
 )
 ```
+
+## Build-1 device delivery incident — 2026-12-12
+Owner screenshot: exact signed run 49001654303 succeeded; original Termux installer reached `APK signer mismatch` and stopped before installation. Since the old script had already completed checksum, release metadata and apksigner exit-status checks, the leading hypothesis is CLI output format incompatibility, not proven wrong signing key. SDK 35 reports `Signer #1 certificate SHA-256 digest:`; newer SDK 37 can use `V2 Signer:` / `V3.0 Signer:` (Termux package currently based on 37; exact owner version/output pending). Updated self-contained installer recognizes these forms, requires all recognized certificate digests to match the existing independent local pin, rejects unknown/duplicate/multiple/rotation reports, retains actual cryptographic verification and all other gates, prints raw public report on rejection. No signing key, pin, APK or build number changed. Same Build-1 release can be retried with the updated helper pinned separately from the release source commit. Added parser regression fixtures. Actual device retry pending. References: https://github.com/termux/termux-packages/blob/master/packages/apksigner/build.sh and https://h5.2113.net/guides/verify-apk-signature.html .

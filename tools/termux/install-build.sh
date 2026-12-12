@@ -24,9 +24,53 @@ expected="$(cut -d' ' -f1 "$tmp/SHA256SUMS")"
 [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
 actual="$(sha256sum "$tmp/$apk" | cut -d' ' -f1)"
 [[ "$actual" = "$expected" ]] || { echo "APK SHA-256 mismatch"; exit 1; }
-apksigner verify --verbose --print-certs "$tmp/$apk" > "$tmp/local-signature.txt"
-cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$tmp/local-signature.txt" | tr 'A-F' 'a-f')"
-[[ "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' "$tmp/local-signature.txt")" = 1 && "$cert" = "$pin" ]] || { echo "APK signer mismatch"; exit 1; }
+echo "APK checksum verified: $actual"
+echo "Local apksigner version: $(apksigner version)"
+if ! LC_ALL=C apksigner verify --verbose --print-certs "$tmp/$apk" > "$tmp/local-signature.txt" 2>&1; then
+  cat "$tmp/local-signature.txt"
+  echo "APK cryptographic verification failed; stop."
+  exit 1
+fi
+# SDK 35 reports Signer #1; SDK 37 can report one certificate per scheme.
+# Reject unknown signer labels, duplicate signers, rotation and any differing digest.
+verify_signer_report() {
+  local report="$1" expected_pin="$2"
+  LC_ALL=C awk -v pin="$expected_pin" '
+    BEGIN { valid=0; old=0; modern=0; countLines=0; bad=0 }
+    { sub(/\r$/, "") }
+    /^Number of signers:/ {
+      countLines++
+      if ($0 !~ /^Number of signers:[[:space:]]*1[[:space:]]*$/) bad=1
+    }
+    /certificate SHA-256 digest:/ {
+      label=$0
+      sub(/[[:space:]]*certificate SHA-256 digest:.*/, "", label)
+      digest=$0
+      sub(/^.*certificate SHA-256 digest:[[:space:]]*/, "", digest)
+      sub(/[[:space:]]+$/, "", digest)
+      digest=tolower(digest)
+      if (length(digest)!=64 || digest !~ /^[0-9a-f]+$/ || digest!=pin) bad=1
+      if (label=="Signer #1") old++
+      else if (label ~ /^V(1|2|3(\.0)?|4) Signer:$/) {
+        modern++
+        if (seen[label]++) bad=1
+      } else bad=1
+      valid++
+    }
+    END {
+      if (bad || countLines>1 || valid<1 || (old && modern) || old>1 ||
+          (old==1 && countLines!=1) || (!old && !modern)) exit 1
+      print pin
+    }
+  ' "$report"
+}
+if ! cert="$(verify_signer_report "$tmp/local-signature.txt" "$pin")"; then
+  echo "APK signer report rejected. Expected permanent certificate: $pin"
+  cat "$tmp/local-signature.txt"
+  echo "Signer mismatch or unsupported verifier output; installation stopped."
+  exit 1
+fi
+echo "APK signature and permanent signer verified: $cert"
 aapt dump badging "$tmp/$apk" > "$tmp/local-badging.txt"
 grep -Fq "package: name='com.techwadh.store' versionCode='$build'" "$tmp/local-badging.txt" || { echo "Package/version mismatch"; exit 1; }
 base="/storage/emulated/0/Download/TechWadh Store/apk"

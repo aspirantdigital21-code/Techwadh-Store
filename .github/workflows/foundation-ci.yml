@@ -42,6 +42,8 @@ jobs:
           fi
           test -f "$sdk_root/platforms/android-35/android.jar"
           test -x "$sdk_root/build-tools/35.0.0/aapt2"
+      - name: Test APK signer report compatibility
+        run: bash -n tools/termux/install-build.sh && bash tools/termux/test-install-signer-report.sh
       - name: Test automatic signing provisioning (isolated fake GitHub)
         run: bash tools/termux/test-provision-signing.sh
       - name: Compile, test, lint and assemble internally (no distribution)

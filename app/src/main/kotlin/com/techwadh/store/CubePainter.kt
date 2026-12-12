@@ -5,6 +5,7 @@ import android.opengl.GLES30 as G
 import android.opengl.Matrix
 import com.techwadh.engine.CubeContinuum
 import com.techwadh.engine.CubeFrame
+import com.techwadh.engine.NestedCube
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.*
@@ -14,6 +15,7 @@ import kotlin.math.*
 class CubePainter:AutoCloseable{
     private var program=0;private var vao=0;private var vbo=0
     private var modelLoc=-1;private var vpLoc=-1;private var colorLoc=-1;private var eyeLoc=-1;private var styleLoc=-1;private var detailLoc=-1;private var ballLoc=-1
+    private val shellRoot=FloatArray(16)
     private val model=FloatArray(16);private val view=FloatArray(16);private val projection=FloatArray(16);private val vp=FloatArray(16)
     fun initialize(){
         val vs=shader(G.GL_VERTEX_SHADER, """#version 300 es
@@ -71,6 +73,7 @@ class CubePainter:AutoCloseable{
     }
     fun draw(f:CubeFrame,w:Int,h:Int,look:StudioLook){
         check(program!=0)
+        if(f.trackW==0&&f.trackD==0){drawNested(f,w,h,look);return}
         val t=com.techwadh.engine.CubeTrack("",f.trackW,f.trackD);val cx=t.w/2f;val cz=t.d/2f
         val aspect=w.toFloat()/h.coerceAtLeast(1)
         fun smooth(x:Float):Float{val a=x.coerceIn(0f,1f);return a*a*(3f-2f*a)}
@@ -109,6 +112,67 @@ class CubePainter:AutoCloseable{
         G.glUniform1i(detailLoc,if(f.classic)0 else 3+(f.stage%4).toInt())
         drawModel(stageColor)
         G.glBindVertexArray(0);G.glDisable(G.GL_DEPTH_TEST)
+    }
+    /** Four concentric generations of actual recessed tile geometry, plus the incoming
+     * hollow cube. All visible surfaces share y=0 once seated. Camera and geometry
+     * scale by the same ratio at the handoff; the earlier cube never rises again. */
+    private fun drawNested(f:CubeFrame,w:Int,h:Int,look:StudioLook){
+        val aspect=w.toFloat()/h.coerceAtLeast(1)
+        val scale=NestedCube.zoomScale(f.local)
+        val distance=(4.1f/minOf(1f,aspect).coerceAtLeast(0.40f))*scale
+        val angle=when(f.variant){0->0.12f;1->-0.12f;2->0f;3->0.22f;else->-0.22f}
+        val ex=sin(angle)*distance*0.38f;val ey=distance*0.925f;val ez=cos(angle)*distance*0.38f
+        Matrix.setLookAtM(view,0,ex,ey,ez,0f,0f,0f,0f,1f,0f)
+        Matrix.perspectiveM(projection,0,43f,aspect,0.06f*scale,200f*scale+80f)
+        Matrix.multiplyMM(vp,0,projection,0,view,0)
+        G.glEnable(G.GL_DEPTH_TEST);G.glDepthMask(true);G.glClearDepthf(1f);G.glClear(G.GL_DEPTH_BUFFER_BIT)
+        G.glDisable(G.GL_CULL_FACE);G.glUseProgram(program);G.glBindVertexArray(vao)
+        G.glUniformMatrix4fv(vpLoc,1,false,vp,0);G.glUniform3f(eyeLoc,ex,ey,ez);G.glUniform1i(styleLoc,look.style)
+        // No floating platform edges: the outermost ring covers the full camera frustum.
+        // Color is attached to a generation rather than the current stage.
+        for(k in 4 downTo 1){
+            val size=3f.pow(k.toFloat())
+            val level=f.stage-k
+            G.glUniform3f(ballLoc,10000f,0f,10000f)
+            shell(0f,-size/2f,0f,size,1f,0f,nestedColor(level,f.variant,look),gridCount(f.variant))
+        }
+        val color=nestedColor(f.stage,f.variant,look)
+        G.glUniform3f(ballLoc,10000f,0f,10000f)
+        shell(f.x,f.y,0f,1f,f.axisZ,f.degrees,color,gridCount(f.variant))
+        if(f.phase=="Zoom"){
+            val next=NestedCube.pose(7,NestedCube.LEAD_ROLLS,f.local.toDouble(),NestedCube.direction(f.variant,f.stage+1))
+            val r=NestedCube.RATIO
+            shell(next.x*r,next.y*r,0f,r,next.axisZ,next.degrees,nestedColor(f.stage+1,f.variant,look),gridCount(f.variant))
+        }
+        G.glBindVertexArray(0);G.glDisable(G.GL_DEPTH_TEST)
+    }
+    private fun gridCount(variant:Int)=when(variant){0->3;1->4;2->2;3->3;else->5}
+    private fun nestedColor(level:Long,variant:Int,look:StudioLook):Int{
+        val a=FloatArray(3);val b=FloatArray(3);Color.colorToHSV(look.first,a);Color.colorToHSV(look.second,b)
+        val i=Math.floorMod(level,12L).toInt()
+        val h=(a[0]+i*137.50776f+variant*17f)%360f
+        val s=if(variant==3)0.43f else (0.48f+0.24f*(a[1]+b[1])/2f)
+        val v=if(variant==3)0.96f else 0.86f+0.10f*b[2]
+        return tint(Color.HSVToColor(floatArrayOf(h,s,v)),look.background,0.08f)
+    }
+    /** A physical shell: solid lower base and eight top blocks, absent center.
+     * Hole width and depth = size/3. The next shell fits without intersecting it. */
+    private fun shell(x:Float,y:Float,z:Float,size:Float,axisZ:Float,angle:Float,c:Int,detail:Int){
+        Matrix.setIdentityM(shellRoot,0);Matrix.translateM(shellRoot,0,x,y,z)
+        if(angle!=0f)Matrix.rotateM(shellRoot,0,angle,0f,0f,axisZ)
+        Matrix.scaleM(shellRoot,0,size,size,size)
+        G.glUniform1i(detailLoc,0)
+        shellBox(0f,-1f/6f,0f,0.998f,2f/3f,0.998f,tint(c,Color.BLACK,0.18f))
+        G.glUniform1i(detailLoc,detail)
+        val q=1f/3f
+        for(a in -1..1)for(b in -1..1){
+            if(a==0&&b==0)continue
+            // Tiny bevel seams are intentional; the center remains a true deep cavity.
+            shellBox(a*q,q,b*q,q*0.995f,q,q*0.995f,c)
+        }
+    }
+    private fun shellBox(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,c:Int){
+        System.arraycopy(shellRoot,0,model,0,16);Matrix.translateM(model,0,x,y,z);Matrix.scaleM(model,0,sx,sy,sz);drawModel(c)
     }
     private fun box(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,c:Int){
         Matrix.setIdentityM(model,0);Matrix.translateM(model,0,x,y,z);Matrix.scaleM(model,0,sx,sy,sz);drawModel(c)

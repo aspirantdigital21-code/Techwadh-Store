@@ -30,10 +30,11 @@ class CubeContinuum:Scene<CubeFrame>{
         val result=CubeTrack(track.name,w,sum-w);cachedStage=stage;cachedVariant=variant;cachedTrack=result;return result
     }
     private val dwell get()=dwells[dwellIndex]
-    val cycleSeconds get()=dwell+2*LIFT+track.cells.size*ROLL
+    val cycleSeconds get()=if(variant==5)dwell+2*LIFT+track.cells.size*ROLL else NestedCube.APPROACH+NestedCube.SEAT+dwell+NestedCube.ZOOM
     override fun reset(seed:Long){time=0.0}
     override fun step(tick:Long,dtSeconds:Double){require(dtSeconds.isFinite()&&dtSeconds in 0.0..0.05);time+=dtSeconds}
     override fun snapshot():CubeFrame {
+        if(variant!=5)return NestedCube.frame(time,variant,dwell)
         val cycles=floor(time/cycleSeconds).toLong()
         val stageTrack=stageTrack(cycles);val cells=stageTrack.cells
         val local=(time-cycles*cycleSeconds).coerceAtLeast(0.0)
@@ -61,7 +62,7 @@ class CubeContinuum:Scene<CubeFrame>{
     companion object {
         const val LIFT=0.48;const val ROLL=0.48
         val dwells=listOf(0.15,0.3,0.5,0.8,1.2)
-        val tracks=listOf(CubeTrack("Courtyard",3,3),CubeTrack("Wide circuit",4,2),CubeTrack("Tall circuit",2,4),CubeTrack("Grand square",4,4),CubeTrack("Gallery loop",5,3),CubeTrack("Classic loop",2,2))
+        val tracks=listOf(CubeTrack("Recursive Prism",3,3),CubeTrack("Mirror Nest",4,2),CubeTrack("Alternating Nest",2,4),CubeTrack("Ceramic Cascade",4,4),CubeTrack("Chromatic Depth",5,3),CubeTrack("Classic loop",2,2))
         private fun smooth(t:Double):Double{val x=t.coerceIn(0.0,1.0);return x*x*(3-2*x)}
     }
 }

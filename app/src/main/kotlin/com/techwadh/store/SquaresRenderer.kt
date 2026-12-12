@@ -142,6 +142,7 @@ class SquaresRenderer(private val report: (SquareFrame, String) -> Unit) : GLSur
         private val FRAGMENT = """
             #version 300 es
             precision highp float;
+            precision highp int;
             uniform int uPalette;
             uniform vec3 uA,uB,uBg;
             uniform int uPass,uStyle,uBackdrop;

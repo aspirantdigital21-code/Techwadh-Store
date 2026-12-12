@@ -1,0 +1,108 @@
+name: Signed APK release
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "New monotonic build number (1 for Build-1)"
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: permanent-apk-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_NUMBER: ${{ inputs.build_number }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Select JDK 17
+        run: |
+          test -d "$JAVA_HOME_17_X64"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Install pinned Gradle and Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://services.gradle.org/distributions/gradle-8.11.1-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-8.11.1/bin" >> "$GITHUB_PATH"
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$sdk_root"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          if [[ ! -f "$sdk_root/platforms/android-35/android.jar" || ! -x "$sdk_root/build-tools/35.0.0/aapt2" ]]; then
+            manager="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -n 1)"
+            test -n "$manager"
+            bash "$manager" --sdk_root="$sdk_root" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          test -f "$sdk_root/platforms/android-35/android.jar"
+          test -x "$sdk_root/build-tools/35.0.0/aapt2"
+      - name: Validate release identity and allocation
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]]
+          [[ "$BUILD_NUMBER" -le 2100000000 ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
+          test -f signing/certificate.sha256
+          pin="$(cat signing/certificate.sha256)"
+          [[ "$pin" =~ ^[a-f0-9]{64}$ ]]
+          tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name')"
+          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
+          while IFS= read -r tag; do
+            if [[ "$tag" =~ ^build-([1-9][0-9]{0,8})$ ]]; then
+              (( BUILD_NUMBER > BASH_REMATCH[1] )) || { echo "Build number already allocated or not increasing"; exit 1; }
+            fi
+          done <<< "$tags"$'\n'"$releases"
+      - name: Compile, test, lint and assemble unsigned APK
+        run: gradle --no-daemon --stacktrace -PtechwadhBuild="$BUILD_NUMBER" :engine-core:test :app:lintRelease :app:assembleRelease
+      - name: Sign and verify APK
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.TECHWADH_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.TECHWADH_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TECHWADH_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.TECHWADH_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for k in KEYSTORE_B64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            test -n "${!k}" || { echo "Missing signing secret: $k"; exit 1; }
+          done
+          key="$(mktemp "$RUNNER_TEMP/techwadh-key.XXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$key"
+          unset KEYSTORE_B64
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p dist
+          apk="TechWadh-Store-Build-$BUILD_NUMBER.apk"
+          "$tools/zipalign" -f -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "dist/$apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/zipalign" -c -P 16 4 "dist/$apk"
+          "$tools/apksigner" verify --verbose --print-certs "dist/$apk" > dist/signing.txt
+          cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' dist/signing.txt | tr 'A-F' 'a-f')"
+          test "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' dist/signing.txt)" = 1
+          test "$cert" = "$(cat signing/certificate.sha256)"
+          "$tools/aapt" dump badging "dist/$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.techwadh.store' versionCode='$BUILD_NUMBER'" "$RUNNER_TEMP/badging.txt"
+          (cd dist; sha256sum "$apk" > SHA256SUMS)
+          printf 'build=%s\ncommit=%s\nrun_id=%s\napplication_id=com.techwadh.store\nversion_code=%s\nsigner_sha256=%s\n' "$BUILD_NUMBER" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$BUILD_NUMBER" "$cert" > dist/build-info.txt
+      - name: Publish verified release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
+          tag="build-$BUILD_NUMBER"
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "TechWadh Store Build-$BUILD_NUMBER" --notes "Permanently signed APK. Source: $GITHUB_SHA. CI run: $GITHUB_RUN_ID."
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false

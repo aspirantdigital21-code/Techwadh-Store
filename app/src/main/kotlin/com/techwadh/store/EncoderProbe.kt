@@ -8,18 +8,19 @@ import java.io.File
 
 /** A short isolated surface-to-AVC/mux test, not a studio scene export. */
 object EncoderProbe {
-    fun run(cache:File):String {
-        val w=720; val h=1280; val frames=30
+    fun run(cache:File,w:Int=720,h:Int=1280,fps:Int=30,mime:String="video/avc"):String {
+        require(w in 2..3840&&h in 2..3840&&fps in listOf(30,60)&&mime in listOf("video/avc","video/hevc"))
+        val frames=fps
         val file=File.createTempFile("codec-probe-", ".mp4",cache)
         var codec:MediaCodec?=null;var mux:MediaMuxer?=null;var input:android.view.Surface?=null
         var display=E.EGL_NO_DISPLAY;var context=E.EGL_NO_CONTEXT;var surface=E.EGL_NO_SURFACE
         var started=false;var codecStarted=false;var track=-1;var written=0;var eos=false
         try {
-            val format=MediaFormat.createVideoFormat("video/avc",w,h).apply{
+            val format=MediaFormat.createVideoFormat(mime,w,h).apply{
                 setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE,4_000_000);setInteger(MediaFormat.KEY_FRAME_RATE,30);setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
+                setInteger(MediaFormat.KEY_BIT_RATE,(w.toLong()*h*fps/7).coerceIn(2_000_000L,35_000_000L).toInt());setInteger(MediaFormat.KEY_FRAME_RATE,fps);setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
             }
-            val c=MediaCodec.createEncoderByType("video/avc");codec=c
+            val c=MediaCodec.createEncoderByType(mime);codec=c
             c.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
             val ins=c.createInputSurface();input=ins;c.start();codecStarted=true
             val m=MediaMuxer(file.absolutePath,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);mux=m
@@ -50,8 +51,8 @@ object EncoderProbe {
             }
             val start=System.nanoTime()
             repeat(frames){i->
-                drain(0);G.glViewport(0,0,w,h);G.glClearColor(i/29f,0.30f,1f-i/29f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)
-                check(EGLExt.eglPresentationTimeANDROID(display,surface,i*1_000_000_000L/30));check(E.eglSwapBuffers(display,surface));drain(0)
+                drain(0);G.glViewport(0,0,w,h);G.glClearColor(i/(frames-1f),0.30f,1f-i/(frames-1f),1f);G.glClear(G.GL_COLOR_BUFFER_BIT)
+                check(EGLExt.eglPresentationTimeANDROID(display,surface,i*1_000_000_000L/fps));check(E.eglSwapBuffers(display,surface));drain(0)
             }
             c.signalEndOfInputStream()
             val deadline=System.nanoTime()+10_000_000_000L
@@ -61,12 +62,19 @@ object EncoderProbe {
             val e=MediaExtractor()
             try {
                 e.setDataSource(file.absolutePath);check(e.trackCount==1)
-                val f=e.getTrackFormat(0);check(f.getString(MediaFormat.KEY_MIME)=="video/avc")
+                val f=e.getTrackFormat(0);check(f.getString(MediaFormat.KEY_MIME)==mime)
                 check(f.getInteger(MediaFormat.KEY_WIDTH)==w && f.getInteger(MediaFormat.KEY_HEIGHT)==h)
                 e.selectTrack(0);var samples=0
                 while(e.sampleTime>=0){samples++;if(!e.advance())break}
                 check(samples==frames){"MP4 sample count "+samples}
-                return "PASS · 720×1280 AVC · "+samples+" frames · "+file.length()+" bytes\n"+c.name+" · "+((System.nanoTime()-start)/1_000_000)+" ms\nMux/extractor validated; playback and scene export not tested."
+                val retriever=MediaMetadataRetriever()
+                val decode=try {
+                    retriever.setDataSource(file.absolutePath)
+                    val a=retriever.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST,64,64)
+                    val b=retriever.getScaledFrameAtTime(750_000,MediaMetadataRetriever.OPTION_CLOSEST,64,64)
+                    try {if(a==null||b==null)"decode inconclusive" else if(a.getPixel(32,32)==b.getPixel(32,32))"decoded frames identical" else "two distinct decoded frames"} finally {a?.recycle();b?.recycle()}
+                }catch(ex:Exception){"decode failed: "+ex.javaClass.simpleName}finally{retriever.release()}
+                return "PASS encode/mux · "+w+"×"+h+" @ "+fps+" · "+mime+" · "+samples+" frames · "+file.length()+" bytes\n"+c.name+" · "+((System.nanoTime()-start)/1_000_000)+" ms\n"+decode+"; scene export/playback not tested."
             } finally {e.release()}
         } finally {
             if(display!=E.EGL_NO_DISPLAY){E.eglMakeCurrent(display,E.EGL_NO_SURFACE,E.EGL_NO_SURFACE,E.EGL_NO_CONTEXT);if(surface!=E.EGL_NO_SURFACE)E.eglDestroySurface(display,surface);if(context!=E.EGL_NO_CONTEXT)E.eglDestroyContext(display,context);E.eglTerminate(display);E.eglReleaseThread()}

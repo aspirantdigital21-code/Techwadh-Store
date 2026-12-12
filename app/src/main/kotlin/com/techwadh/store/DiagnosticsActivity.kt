@@ -47,13 +47,18 @@ class DiagnosticsActivity : Activity() {
         }
         val output = TextView(this).apply { text = "Querying codec declarations…"; textSize = 15f; setTextColor(Color.WHITE) }
         val probeResult=TextView(this).apply { text="Encoder runtime test not run"; textSize=15f; setTextColor(Color.WHITE) }
+        val profiles=listOf(Triple(480,854,30),Triple(720,1280,30),Triple(720,1280,60),Triple(720,1600,30),Triple(1080,1920,30),Triple(1080,1920,60),Triple(1920,1080,30),Triple(1440,2560,30),Triple(2160,3840,30))
+        val res=android.widget.Spinner(this).apply{adapter=android.widget.ArrayAdapter(this@DiagnosticsActivity,android.R.layout.simple_spinner_dropdown_item,profiles.map{(w,h,f)->"$w × $h @ $f FPS"});setSelection(1)}
+        val codec=android.widget.Spinner(this).apply{adapter=android.widget.ArrayAdapter(this@DiagnosticsActivity,android.R.layout.simple_spinner_dropdown_item,listOf("AVC / H.264","HEVC / H.265"))}
+        body.addView(res);body.addView(codec)
         val probe=android.widget.Button(this).apply {
-            text="Run 720p AVC surface test"
+            text="Run selected resolution test"
             setOnClickListener {
-                isEnabled=false; probeResult.text="Encoding 30 test frames…"
+                val (w,h,f)=profiles[res.selectedItemPosition];val mime=if(codec.selectedItemPosition==0)"video/avc" else "video/hevc"
+                isEnabled=false;res.isEnabled=false;codec.isEnabled=false;probeResult.text="Testing $w × $h @ $f · $mime …"
                 Thread {
-                    val result=runCatching { EncoderProbe.run(cacheDir) }.getOrElse { "Test failed: "+it.javaClass.simpleName+" — "+it.message }
-                    runOnUiThread { if(!isDestroyed){probeResult.text=result;isEnabled=true} }
+                    val result=runCatching { EncoderProbe.run(cacheDir,w,h,f,mime) }.getOrElse { "FAIL · $w × $h @ $f · $mime: "+it.javaClass.simpleName+" — "+it.message }
+                    runOnUiThread { if(!isDestroyed){probeResult.text=result;isEnabled=true;res.isEnabled=true;codec.isEnabled=true} }
                 }.start()
             }
         }

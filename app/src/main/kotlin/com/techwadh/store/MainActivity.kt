@@ -39,7 +39,8 @@ class MainActivity : Activity() {
     override fun dispatchTouchEvent(event:MotionEvent):Boolean{
         if(collapsed&&!pipMode){
             when(event.actionMasked){
-                MotionEvent.ACTION_DOWN->{val h=window.decorView.height;edgeTracking=h>0&&event.y>=h-dp(64);edgeY=event.y;edgeX=event.x;if(edgeTracking)return true}
+                MotionEvent.ACTION_DOWN->{val h=window.decorView.height;edgeTracking=h>0&&event.y>=h-dp(64)&&event.pointerCount==1;edgeY=event.y;edgeX=event.x;if(edgeTracking)return true}
+                MotionEvent.ACTION_POINTER_DOWN->{if(edgeTracking){edgeTracking=false;return true}}
                 MotionEvent.ACTION_MOVE->{if(edgeTracking)return true}
                 MotionEvent.ACTION_UP->{if(edgeTracking){edgeTracking=false;if(edgeY-event.y>dp(36)&&kotlin.math.abs(event.x-edgeX)<dp(110)){collapsed=false;haptic(window.decorView);panelUpdate?.invoke(false)};return true}}
                 MotionEvent.ACTION_CANCEL->{if(edgeTracking){edgeTracking=false;return true}}
@@ -104,6 +105,8 @@ class MainActivity : Activity() {
     }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        if(Build.VERSION.SDK_INT>=30){window.setDecorFitsSystemWindows(false);window.attributes=window.attributes.apply{layoutInDisplayCutoutMode=android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS}}
+        else if(Build.VERSION.SDK_INT>=28)window.attributes=window.attributes.apply{layoutInDisplayCutoutMode=android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES}
         val prefs=getSharedPreferences("studio",MODE_PRIVATE)
         look=StudioLook(prefs.getInt("bg",look.background),prefs.getInt("a",look.first),prefs.getInt("b",look.second),prefs.getInt("style",0).coerceIn(0,4),prefs.getInt("backdrop",1).coerceIn(0,3))
         sceneId=prefs.getString("scene","recursive-squares")?.takeIf{it=="recursive-squares"||it=="multiplication-reactor"}?:"recursive-squares"
@@ -113,38 +116,43 @@ class MainActivity : Activity() {
         variant=prefs.getInt("variant-"+sceneId,0).coerceIn(0,4);volume=prefs.getInt("sound-volume",90).coerceIn(0,100);StudioRuntime.setVolume(volume/100f)
         haptics=prefs.getBoolean("haptics",true);soundEnabled=prefs.getBoolean("sound",true);StudioRuntime.setSound(soundEnabled)
         val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL; background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xff0b1220.toInt(),0xff111e35.toInt()));setPadding(dp(16),dp(10),dp(16),dp(10))}
-        if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener{v,i->val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout());val hide=collapsed||pipMode;v.setPadding(b.left+if(hide)0 else dp(16),b.top+if(hide)0 else dp(10),b.right+if(hide)0 else dp(16),b.bottom+if(hide)0 else dp(10));i}
+        if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener{v,i->val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout());val hide=collapsed||pipMode;if(hide)v.setPadding(0,0,0,0) else v.setPadding(b.left+dp(12),b.top+dp(6),b.right+dp(12),b.bottom+dp(6));i}
         setContentView(root)
         val header=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(if(sceneId=="recursive-squares")"Recursive Squares" else "Multiplication Reactor",21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B05",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B06",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(if(sceneId=="recursive-squares")"GEOMETRY / 09" else "PARTICLES / 07",10f,accent,true);info.addView(category);root.addView(info)
         val library=label("CONCEPT LIBRARY  ·  2 available  ›",13f,accent,true).apply{gravity=Gravity.CENTER_VERTICAL;minHeight=dp(44);setPadding(dp(12),0,dp(12),0);background=rounded(panel,12);isClickable=true;isFocusable=true};root.addView(library)
         val am=getSystemService(ActivityManager::class.java)
         gpu=label("Initializing GPU…",10f,muted).apply{maxLines=3}
-        val preview=FrameLayout(this).apply{background=rounded(0xff0a1020.toInt(),16,0xff31425c.toInt());setPadding(dp(1),dp(1),dp(1),dp(1))}
+        val preview=FrameLayout(this).apply{clipChildren=false;clipToPadding=false;background=rounded(0xff0a1020.toInt(),16,0xff31425c.toInt());setPadding(dp(1),dp(1),dp(1),dp(1))}
         root.addView(preview,LinearLayout.LayoutParams(-1,0,1.1f))
+        var liveLayers:TextLayers?=null
         if(am.deviceConfigurationInfo.reqGlEsVersion>=0x30000){
             val view=GLSurfaceView(this)
-            val engine=SquaresRenderer(sceneId){id,metric,report->runOnUiThread{if(!isDestroyed&&id==sceneId){state.text=metric;gpu.text=report}}}
+            val engine=SquaresRenderer(sceneId){id,metric,report->runOnUiThread{if(!isDestroyed&&id==sceneId){state.text=metric;gpu.text=report;liveLayers?.setCounter(metric)}}}
             renderer=engine;surface=view
             view.setEGLContextClientVersion(3);view.setEGLConfigChooser(8,8,8,8,0,0);view.setPreserveEGLContextOnPause(false);view.setRenderer(engine)
             preview.addView(view,FrameLayout.LayoutParams(-1,-1));val initialVariant=variant;send{it.setLook(look);it.setVariant(initialVariant)}
         }else preview.addView(label("OpenGL ES 3.0 unavailable. Diagnostics remain available.",16f))
         val textLayers=TextLayers(this,preview,prefs,::haptic)
-        textLayers.load(sceneId)
+        liveLayers=textLayers;textLayers.load(sceneId);textLayers.setClean(false)
         root.addView(gpu)
         val handle=label("━━━━  Settings  ·  Swipe down to hide",13f,accent,true).apply{gravity=Gravity.CENTER;minHeight=dp(44);background=rounded(panel,12);isClickable=true;isFocusable=true}
         root.addView(handle)
+        val tabs=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};root.addView(tabs)
         val scroll=ScrollView(this).apply{isFillViewport=false;isVerticalScrollBarEnabled=false}
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val controls=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,dp(6),0,dp(4))}
         scroll.addView(controls)
         fun updatePanel(hide:Boolean){
+            textLayers.setClean(hide&&!pipMode)
+            tabs.visibility=if(hide)View.GONE else View.VISIBLE
+            preview.layoutParams=if(hide)LinearLayout.LayoutParams(-1,-1) else LinearLayout.LayoutParams(-1,0,1.35f)
             scroll.visibility=if(hide)View.GONE else View.VISIBLE
             header.visibility=if(hide)View.GONE else View.VISIBLE
             info.visibility=if(hide)View.GONE else View.VISIBLE
@@ -157,7 +165,8 @@ class MainActivity : Activity() {
             if(Build.VERSION.SDK_INT>=30&&!pipMode){
                 window.insetsController?.let{c->c.systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE;if(hide)c.hide(WindowInsets.Type.systemBars()) else c.show(WindowInsets.Type.systemBars())}
             }
-            root.requestApplyInsets()
+            if(Build.VERSION.SDK_INT<30){window.decorView.systemUiVisibility=if(hide)5894 else 0}
+            root.requestLayout();preview.requestLayout();root.requestApplyInsets()
         }
         panelUpdate={hide->updatePanel(hide)}
         var swipeStart=0f
@@ -170,19 +179,24 @@ class MainActivity : Activity() {
                 else->false
             }
         }
-        fun section(title:String){controls.addView(label(title,12f,accent,true).apply{setPadding(0,dp(10),0,dp(5))})}
-        fun row():LinearLayout=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;controls.addView(this,LinearLayout.LayoutParams(-1,-2))}
+        val groups=linkedMapOf<String,LinearLayout>()
+        var current=controls
+        fun section(title:String){
+            current=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+            groups[title]=current;controls.addView(current,LinearLayout.LayoutParams(-1,-2))
+        }
+        fun row():LinearLayout=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;current.addView(this,LinearLayout.LayoutParams(-1,-2))}
         fun action(row:LinearLayout,title:String,primary:Boolean=false,click:()->Unit):TextView=label(title,13f,if(primary)0xff09201c.toInt() else ink,true).apply{
             gravity=Gravity.CENTER;minHeight=dp(44);background=rounded(if(primary)accent else panel,12);isClickable=true;isFocusable=true;setPadding(dp(5),dp(5),dp(5),dp(5));setOnClickListener{haptic(this);click()}
             row.addView(this,LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(2),dp(3),dp(2),dp(3))})
         }
-        section("PLAYBACK")
+        section("Play")
         val playRow=row()
         playButton=action(playRow,if(playing)"Pause" else "Play",true){playing=!playing;playButton.text=if(playing)"Pause" else "Play";val p=playing;send{it.setPlaying(p)}}
         action(playRow,"Restart"){send{it.reset()}}
         action(playRow,"Diagnostics"){startActivity(Intent(this,DiagnosticsActivity::class.java))}
         fun slider(title:String,maxValue:Int,initial:Int,parameter:Boolean,changed:(Int)->String){
-            val text=label(title,13f,muted);controls.addView(text)
+            val text=label(title,13f,muted);current.addView(text)
             val bar=SeekBar(this).apply{max=maxValue;progress=initial;contentDescription=title;progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent)
                 setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
                     override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){if(fromUser)text.text=changed(p)}
@@ -190,7 +204,7 @@ class MainActivity : Activity() {
                     override fun onStopTrackingTouch(s:SeekBar?)=Unit
                 })
             }
-            controls.addView(bar)
+            current.addView(bar)
             if(parameter){parameterBar=bar;parameterText=text}else{speedBar=bar;speedText=text}
         }
         fun parameterLabel(p:Int):String {
@@ -204,7 +218,7 @@ class MainActivity : Activity() {
             send{it.setDepth(p)};parameterLabel(p)
         }
         slider("Speed "+runtime.speed+"×",7,(runtime.speed*4).toInt()-1,false){p->val speed=(p+1)*0.25;send{it.setSpeed(speed)};"Speed "+speed+"×"}
-        val variantLabel=label("Design · "+variants()[variant],13f,muted);controls.addView(variantLabel)
+        val variantLabel=label("Design · "+variants()[variant],13f,muted);current.addView(variantLabel)
         val variantRow=row()
         action(variantRow,"Choose design"){choose("Concept designs",variants(),variant){i->variant=i;prefs.edit().putInt("variant-"+sceneId,i).apply();variantLabel.text="Design · "+variants()[i];send{it.setVariant(i)}}}
         library.setOnClickListener{
@@ -225,8 +239,8 @@ class MainActivity : Activity() {
                 }
             }
         }
-        section("LOOK & FEEL")
-        lookSummary=label("",13f,muted);controls.addView(lookSummary)
+        section("Look")
+        lookSummary=label("",13f,muted);current.addView(lookSummary)
         val r1=row()
         action(r1,"Style"){choose("Scene material",StudioLook.styles,look.style){applyLook(look.copy(style=it))}}
         action(r1,"Background"){choose("Background preset",StudioLook.backgrounds.map{it.first},-1){applyLook(look.copy(background=StudioLook.backgrounds[it].second))}}
@@ -238,10 +252,10 @@ class MainActivity : Activity() {
         val r3=row()
         action(r3,"Custom BG"){colorDialog("Custom background",look.background){applyLook(look.copy(background=it))}}
         action(r3,"Reset look"){applyLook(StudioLook())}
-        section("CREATOR CONTROLS")
+        section("Text")
         fun editText(add:Boolean){
-            if(add&&textLayers.all.size>=textLayers.capacity){Toast.makeText(this,"Maximum 12 text layers",Toast.LENGTH_SHORT).show();return}
-            if(!add&&textLayers.selected==null){Toast.makeText(this,"Add or select a text layer first",Toast.LENGTH_SHORT).show();return}
+            if(add&&textLayers.all.count{!it.id.startsWith("live-")}>=textLayers.capacity){Toast.makeText(this,"Maximum 12 text layers",Toast.LENGTH_SHORT).show();return}
+            if(!add&&(textLayers.selected==null||textLayers.selectedId?.startsWith("live-")==true)){Toast.makeText(this,"Add or select a text layer first",Toast.LENGTH_SHORT).show();return}
             val input=EditText(this).apply{setText(if(add)"" else textLayers.selected?.text.orEmpty());hint="Type in any supported language";maxLines=5;filters=arrayOf(android.text.InputFilter.LengthFilter(240))}
             AlertDialog.Builder(this).setTitle(if(add)"Add text layer" else "Edit selected text").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->if(add)textLayers.add(input.text.toString())else textLayers.update(text=input.text.toString())}.show()
         }
@@ -257,8 +271,12 @@ class MainActivity : Activity() {
         action(textRow,"Text color"){textLayers.selected?.let{l->colorDialog("Text color",l.color){textLayers.update(color=it)}}}
         action(textRow,"Text size"){if(textLayers.selected!=null)choose("Text size",listOf("Small","Medium","Large","Extra large"),-1){textLayers.update(size=floatArrayOf(16f,22f,30f,40f)[it])}}
         action(textRow,"Delete text"){if(textLayers.selected!=null)AlertDialog.Builder(this).setMessage("Delete selected text layer?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->textLayers.remove()}.show()}
-        val volumeText=label("Sound volume · "+volume+"%",13f,muted);controls.addView(volumeText)
-        controls.addView(SeekBar(this).apply{max=100;progress=volume;contentDescription="Sound volume";progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent)
+        val heads=row()
+        action(heads,"Live title"){textLayers.toggleLive("live-title")}
+        action(heads,"Live count"){textLayers.toggleLive("live-counter")}
+        section("Audio")
+        val volumeText=label("Sound volume · "+volume+"%",13f,muted);current.addView(volumeText)
+        current.addView(SeekBar(this).apply{max=100;progress=volume;contentDescription="Sound volume";progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent)
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
                 override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){if(fromUser){volume=p;volumeText.text="Sound volume · "+p+"%";prefs.edit().putInt("sound-volume",p).apply();StudioRuntime.setVolume(p/100f)}}
                 override fun onStartTrackingTouch(s:SeekBar?)=Unit
@@ -270,6 +288,7 @@ class MainActivity : Activity() {
         audioButton=action(audioRow,if(soundEnabled)"Sound ON" else "Sound OFF"){soundEnabled=!soundEnabled;prefs.edit().putBoolean("sound",soundEnabled).apply();StudioRuntime.setSound(soundEnabled);audioButton.text=if(soundEnabled)"Sound ON" else "Sound OFF"}
         lateinit var hapButton:TextView
         hapButton=action(audioRow,if(haptics)"Haptic ON" else "Haptic OFF"){haptics=!haptics;prefs.edit().putBoolean("haptics",haptics).apply();hapButton.text=if(haptics)"Haptic ON" else "Haptic OFF"}
+        section("System")
         val bgRow=row()
         backgroundLabel=action(bgRow,if(StudioRuntime.isBackground())"Background ON" else "Background OFF"){
             if(StudioRuntime.isBackground()){stopService(Intent(this,SimulationService::class.java));backgroundLabel?.text="Background OFF"}
@@ -283,6 +302,14 @@ class MainActivity : Activity() {
                 runCatching{enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(9,16)).build())}.onFailure{Toast.makeText(this,"Mini window unavailable",Toast.LENGTH_SHORT).show()}
             }else Toast.makeText(this,"Mini window unsupported",Toast.LENGTH_SHORT).show()
         }
+        val tabViews=linkedMapOf<String,TextView>()
+        fun showTab(name:String){
+            groups.forEach{(key,view)->view.visibility=if(key==name)View.VISIBLE else View.GONE}
+            tabViews.forEach{(key,view)->view.background=rounded(if(key==name)accent else panel,10);view.setTextColor(if(key==name)0xff09201c.toInt() else ink)}
+            scroll.scrollTo(0,0)
+        }
+        for(name in groups.keys){val t=action(tabs,name){showTab(name)};tabViews[name]=t}
+        showTab("Play")
         applyLook(look)
     }
     override fun onStart(){super.onStart();StudioRuntime.setVisible(true);surface?.onResume();send{it.resumeClock()};backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}

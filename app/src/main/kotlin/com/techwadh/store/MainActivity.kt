@@ -57,33 +57,12 @@ class MainActivity : Activity() {
             override fun onStartTrackingTouch(s:SeekBar?)=Unit
             override fun onStopTrackingTouch(s:SeekBar?)=Unit
         })
-        val voiceResult=runCatching{VoiceTakeStore.load(this,sceneId)}
-        val take=voiceResult.getOrNull()
-        val voice=CheckBox(this).apply{text=if(take!=null)"Include voice-over · "+String.format(Locale.US,"%.1f s",take.size/48000.0) else "Voice-over · record in Audio tab";isChecked=take!=null;isEnabled=take!=null;setTextColor(ink)}
-        form.addView(voice)
-        if(voiceResult.isFailure)form.addView(label("Saved voice-over could not be read. Record a new take.",12f,muted))
-        val voiceLabel=label("Voice volume · 100%",13f,muted);form.addView(voiceLabel)
-        val voiceGain=SeekBar(this).apply{max=100;progress=100;contentDescription="Voice volume";isEnabled=take!=null};form.addView(voiceGain)
-        val offsetLabel=label("Voice start · 0.0 s",13f,muted);form.addView(offsetLabel)
-        val offset=SeekBar(this).apply{max=100;progress=0;contentDescription="Voice start offset";isEnabled=take!=null};form.addView(offset)
-        val duck=CheckBox(this).apply{text="Lower concept sounds during narration";isChecked=true;isEnabled=take!=null;setTextColor(ink)};form.addView(duck)
-        fun watch(bar:SeekBar,changed:(Int)->Unit){
-            bar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){changed(p)}
-                override fun onStartTrackingTouch(s:SeekBar?)=Unit
-                override fun onStopTrackingTouch(s:SeekBar?)=Unit
-            })
-        }
-        watch(voiceGain){voiceLabel.text="Voice volume · "+it+"%"}
-        watch(offset){offsetLabel.text="Voice start · "+String.format(Locale.US,"%.1f s",it/10.0)}
-        voice.setOnCheckedChangeListener{_,on->voiceGain.isEnabled=on;offset.isEnabled=on;duck.isEnabled=on}
-        form.addView(label("Starts from initial scene. Narration exceeding video length is trimmed; shorter narration ends naturally. Higher resolutions are experimental. Keep app open.",12f,muted))
+        form.addView(label("Starts from initial scene. Higher resolutions are experimental. Keep app open.",12f,muted))
         val formScroll=ScrollView(this).apply{addView(form)}
         AlertDialog.Builder(this).setTitle("Export MP4 · 9:16").setView(formScroll)
             .setNegativeButton("Cancel",null).setPositiveButton("Export"){_,_->
                 prefs.edit().putInt("export-profile",res.selectedItemPosition).putInt("export-codec",codec.selectedItemPosition).putInt("export-duration",length.selectedItemPosition).apply()
-                if(voice.isChecked&&offset.progress*100>=durations[length.selectedItemPosition]*1000){Toast.makeText(this,"Voice start must be before video end. Reopen export and adjust offset.",Toast.LENGTH_LONG).show();return@setPositiveButton}
-                val request=SceneExporter.Request(sceneId,look,variant,parameterBar?.progress?:if(sceneId=="recursive-squares")4 else 3,((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width),profiles[res.selectedItemPosition],durations[length.selectedItemPosition],if(codec.selectedItemPosition==0)"video/avc" else "video/hevc",audio.isChecked,gain.progress/100f,if(voice.isChecked)take else null,voiceGain.progress/100f,offset.progress*100,duck.isChecked)
+                val request=SceneExporter.Request(sceneId,look,variant,parameterBar?.progress?:defaultParameter(),((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width),profiles[res.selectedItemPosition],durations[length.selectedItemPosition],if(codec.selectedItemPosition==0)"video/avc" else "video/hevc",audio.isChecked,gain.progress/100f)
                 if(exportCancel!=null)return@setPositiveButton
                 val cancel=java.util.concurrent.atomic.AtomicBoolean(false);exportCancel=cancel
                 val content=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(12),dp(24),dp(12))}
@@ -99,7 +78,7 @@ class MainActivity : Activity() {
                         exportCancel=null
                         if(!isDestroyed){dialog.dismiss();if(activityStarted){surface?.onResume();send{it.resumeClock()}}
                             result.onSuccess{out->
-                                if(activityStarted)AlertDialog.Builder(this).setTitle("MP4 saved").setMessage(out.name+"\nMovies/TechWadh Store\n"+out.frames+" frames · "+out.bytes+" bytes · "+(if(request.hasAudio)"AAC audio" else "silent video"))
+                                if(activityStarted)AlertDialog.Builder(this).setTitle("MP4 saved").setMessage(out.name+"\nMovies/TechWadh Store\n"+out.frames+" frames · "+out.bytes+" bytes · "+(if(request.audio)"AAC audio" else "silent video"))
                                     .setPositiveButton("Play"){_,_->runCatching{startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(out.uri,"video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}.onFailure{Toast.makeText(this,"Open video in Gallery",Toast.LENGTH_SHORT).show()}}
                                     .setNeutralButton("Share"){_,_->startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM,out.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Share MP4"))}.setNegativeButton("Done",null).show()
                             }.onFailure{err->if(activityStarted)AlertDialog.Builder(this).setTitle(if(cancel.get())"Export cancelled" else "Export failed").setMessage(err.message?:err.javaClass.simpleName).setPositiveButton("OK",null).show()}
@@ -114,7 +93,13 @@ class MainActivity : Activity() {
     private var variant=0
     private var volume=90
     private val squareVariants=listOf("Classic grid","Diamond mosaic","Radial bloom","Row cascade","Twist lattice")
-    private fun variants()=if(sceneId=="recursive-squares")squareVariants else com.techwadh.engine.ReactorProfile.variants.map{it.title}
+    private val sceneIds=listOf("recursive-squares","multiplication-reactor","cube-continuum")
+    private val sceneNames=listOf("Recursive Squares","Multiplication Reactor","Cube Continuum")
+    private val sceneCategories=listOf("GEOMETRY / 09","PARTICLES / 07","3D / 16")
+    private fun sceneIndex()=sceneIds.indexOf(sceneId).coerceAtLeast(0)
+    private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum"->2;else->3}
+    private fun parameterMax()=if(sceneId=="multiplication-reactor")6 else 4
+    private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
     private lateinit var gestureSettings:FullscreenGestureSettings
     private var gestureLayers:TextLayers?=null
     private var gestureZone:GestureZone?=null
@@ -143,6 +128,7 @@ class MainActivity : Activity() {
     }
     private fun capLabel(p:Int):String {
         if(sceneId=="multiplication-reactor")return "Particle cap  ·  "+com.techwadh.engine.ReactorProfile.caps[p]
+        if(sceneId=="cube-continuum")return "Fit hold · "+com.techwadh.engine.CubeContinuum.dwells[p]+" s"
         val n=com.techwadh.engine.RecursiveSquares.side(p)
         return "Max depth "+p+"  ·  "+java.text.NumberFormat.getIntegerInstance().format(n*n)+" tiles"
     }
@@ -287,7 +273,7 @@ class MainActivity : Activity() {
         val prefs=getSharedPreferences("studio",MODE_PRIVATE)
         gestureSettings=FullscreenGestureSettings(prefs)
         look=StudioLook(prefs.getInt("bg",look.background),prefs.getInt("a",look.first),prefs.getInt("b",look.second),prefs.getInt("style",0).coerceIn(0,4),prefs.getInt("backdrop",1).coerceIn(0,3))
-        sceneId=prefs.getString("scene","recursive-squares")?.takeIf{it=="recursive-squares"||it=="multiplication-reactor"}?:"recursive-squares"
+        sceneId=prefs.getString("scene","recursive-squares")?.takeIf{it in sceneIds}?:"recursive-squares"
         StudioRuntime.initialize(this,sceneId)
         val runtime=StudioRuntime.state()
         sceneId=runtime.id;playing=runtime.playing
@@ -299,12 +285,12 @@ class MainActivity : Activity() {
         val header=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
-        heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(if(sceneId=="recursive-squares")"Recursive Squares" else "Multiplication Reactor",21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B10",12f,muted,true));root.addView(header)
+        heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(sceneNames[sceneIndex()],21f,ink,true);heading.addView(sceneTitle)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B11",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
-        val category=label(if(sceneId=="recursive-squares")"GEOMETRY / 09" else "PARTICLES / 07",10f,accent,true);info.addView(category);root.addView(info)
-        val library=label("CONCEPT LIBRARY  ·  2 available  ›",13f,accent,true).apply{gravity=Gravity.CENTER_VERTICAL;minHeight=dp(44);setPadding(dp(12),0,dp(12),0);background=rounded(panel,12);isClickable=true;isFocusable=true};root.addView(library)
+        val category=label(sceneCategories[sceneIndex()],10f,accent,true);info.addView(category);root.addView(info)
+        val library=label("CONCEPT LIBRARY  ·  3 available  ›",13f,accent,true).apply{gravity=Gravity.CENTER_VERTICAL;minHeight=dp(44);setPadding(dp(12),0,dp(12),0);background=rounded(panel,12);isClickable=true;isFocusable=true};root.addView(library)
         val am=getSystemService(ActivityManager::class.java)
         gpu=label("Initializing GPU…",10f,muted).apply{maxLines=3}
         val preview=FrameLayout(this).apply{clipChildren=false;clipToPadding=false;background=rounded(0xff0a1020.toInt(),16,0xff31425c.toInt());setPadding(dp(1),dp(1),dp(1),dp(1))}
@@ -314,7 +300,7 @@ class MainActivity : Activity() {
             val view=GLSurfaceView(this)
             val engine=SquaresRenderer(sceneId){id,metric,report->runOnUiThread{if(!isDestroyed&&id==sceneId){state.text=metric;gpu.text=report;liveLayers?.setCounter(metric)}}}
             renderer=engine;surface=view
-            view.setEGLContextClientVersion(3);view.setEGLConfigChooser(8,8,8,8,0,0);view.setPreserveEGLContextOnPause(false);view.setRenderer(engine)
+            view.setEGLContextClientVersion(3);view.setEGLConfigChooser(8,8,8,8,16,0);view.setPreserveEGLContextOnPause(false);view.setRenderer(engine)
             preview.addView(view,FrameLayout.LayoutParams(-1,-1));val initialVariant=variant;send{it.setLook(look);it.setVariant(initialVariant)}
         }else preview.addView(label("OpenGL ES 3.0 unavailable. Diagnostics remain available.",16f))
         val textLayers=TextLayers(this,preview,prefs,::haptic)
@@ -391,7 +377,7 @@ class MainActivity : Activity() {
             return "Max depth "+p+"  ·  "+java.text.NumberFormat.getIntegerInstance().format(n*n)+" tiles"
         }
         val initial=runtime.parameter
-        slider(parameterLabel(initial),if(sceneId=="recursive-squares")4 else 6,initial,true){p->
+        slider(parameterLabel(initial),parameterMax(),initial,true){p->
             if(sceneId=="recursive-squares"){playing=false;playButton.text="Play"}
             send{it.setDepth(p)};parameterLabel(p)
         }
@@ -400,16 +386,16 @@ class MainActivity : Activity() {
         val variantRow=row()
         action(variantRow,"Choose design"){choose("Concept designs",variants(),variant){i->variant=i;prefs.edit().putInt("variant-"+sceneId,i).apply();variantLabel.text="Design · "+variants()[i];send{it.setVariant(i)}}}
         library.setOnClickListener{
-            choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor"),if(sceneId=="recursive-squares")0 else 1){i->
-                val id=if(i==0)"recursive-squares" else "multiplication-reactor"
+            choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum"),sceneIndex()){i->
+                val id=sceneIds[i]
                 if(id!=sceneId){
                     sceneId=id;prefs.edit().putString("scene",id).apply()
-                    sceneTitle.text=if(i==0)"Recursive Squares" else "Multiplication Reactor"
-                    category.text=if(i==0)"GEOMETRY / 09" else "PARTICLES / 07"
+                    sceneTitle.text=sceneNames[i]
+                    category.text=sceneCategories[i]
                     state.text="Loading scene…";playing=true;playButton.text="Pause"
-                    val p=if(i==0)4 else 3
-                    parameterBar?.max=if(i==0)4 else 6;parameterBar?.progress=p;parameterText?.text=parameterLabel(p)
-                    parameterBar?.contentDescription=if(i==0)"Maximum subdivision depth" else "Particle limit"
+                    val p=defaultParameter()
+                    parameterBar?.max=parameterMax();parameterBar?.progress=p;parameterText?.text=parameterLabel(p)
+                    parameterBar?.contentDescription=when(i){0->"Maximum subdivision depth";1->"Particle limit";else->"Fit hold duration"}
                     speedBar?.progress=3;speedText?.text="Speed 1.0×"
                     variant=prefs.getInt("variant-"+id,0).coerceIn(0,4);val v=variant;variantLabel.text="Design · "+variants()[v]
                     send{it.select(id);it.setVariant(v)}
@@ -470,8 +456,6 @@ class MainActivity : Activity() {
         audioButton=action(audioRow,if(soundEnabled)"Sound ON" else "Sound OFF"){soundEnabled=!soundEnabled;prefs.edit().putBoolean("sound",soundEnabled).apply();StudioRuntime.setSound(soundEnabled);audioButton.text=if(soundEnabled)"Sound ON" else "Sound OFF"}
         lateinit var hapButton:TextView
         hapButton=action(audioRow,if(haptics)"Haptic ON" else "Haptic OFF"){haptics=!haptics;prefs.edit().putBoolean("haptics",haptics).apply();hapButton.text=if(haptics)"Haptic ON" else "Haptic OFF"}
-        val voiceRow=row()
-        action(voiceRow,"Voice-over studio"){startActivity(Intent(this,VoiceOverActivity::class.java).putExtra("scene",sceneId))}
         section("System")
         val exportRow=row()
         action(exportRow,"Export MP4 · 9:16"){exportScene(textLayers)}
@@ -525,7 +509,7 @@ class MainActivity : Activity() {
         showTab("Play")
         applyLook(look)
     }
-    override fun onStart(){super.onStart();activityStarted=true;StudioRuntime.suppressSound(false);StudioRuntime.setVisible(true);if(exportCancel==null){surface?.onResume();send{it.resumeClock()}};backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}
+    override fun onStart(){super.onStart();activityStarted=true;StudioRuntime.setVisible(true);if(exportCancel==null){surface?.onResume();send{it.resumeClock()}};backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}
     override fun onStop(){activityStarted=false;exportCancel?.set(true);surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
     override fun onDestroy(){exportCancel?.set(true);super.onDestroy()}
 }

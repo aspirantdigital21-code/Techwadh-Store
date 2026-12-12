@@ -10,7 +10,6 @@ import android.net.Uri
 import com.techwadh.engine.StudioSession
 import com.techwadh.engine.ExportTimeline
 import com.techwadh.engine.ConceptAudioTimeline
-import com.techwadh.engine.VoiceMix
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CancellationException
 import java.util.UUID
@@ -26,10 +25,7 @@ object SceneExporter {
     }
     val profiles=listOf(Profile(720,1280,30),Profile(720,1280,60),Profile(1080,1920,30),Profile(1080,1920,60),Profile(1440,2560,30))
     data class Request(val scene:String,val look:StudioLook,val variant:Int,val parameter:Int,val speed:Double,val layers:TextLayers.ExportLayers,
-        val profile:Profile,val seconds:Int,val mime:String,val audio:Boolean,val gain:Float,
-        val voice:ShortArray?=null,val voiceGain:Float=1f,val voiceOffsetMs:Int=0,val duck:Boolean=true){
-        val hasAudio:Boolean get()=audio||voice!=null
-    }
+        val profile:Profile,val seconds:Int,val mime:String,val audio:Boolean,val gain:Float)
     data class Result(val uri:Uri,val name:String,val frames:Int,val bytes:Long)
     fun run(ctx:Context,request:Request,cancel:AtomicBoolean,progress:(Int)->Unit):Result{
         check(Build.VERSION.SDK_INT>=29){"Gallery export requires Android 10+"}
@@ -57,7 +53,7 @@ object SceneExporter {
             display=E.eglGetDisplay(E.EGL_DEFAULT_DISPLAY);check(display!=E.EGL_NO_DISPLAY)
             check(E.eglInitialize(display,IntArray(1),0,IntArray(1),0))
             val configs=arrayOfNulls<android.opengl.EGLConfig>(1);val count=IntArray(1)
-            val attrs=intArrayOf(E.EGL_RED_SIZE,8,E.EGL_GREEN_SIZE,8,E.EGL_BLUE_SIZE,8,E.EGL_RENDERABLE_TYPE,0x40,E.EGL_SURFACE_TYPE,E.EGL_WINDOW_BIT,0x3142,1,E.EGL_NONE)
+            val attrs=intArrayOf(E.EGL_RED_SIZE,8,E.EGL_GREEN_SIZE,8,E.EGL_BLUE_SIZE,8,E.EGL_DEPTH_SIZE,if(request.scene=="cube-continuum")16 else 0,E.EGL_RENDERABLE_TYPE,0x40,E.EGL_SURFACE_TYPE,E.EGL_WINDOW_BIT,0x3142,1,E.EGL_NONE)
             check(E.eglChooseConfig(display,attrs,0,configs,0,1,count,0)&&count[0]>0)
             val cfg=checkNotNull(configs[0])
             context=E.eglCreateContext(display,cfg,E.EGL_NO_CONTEXT,intArrayOf(E.EGL_CONTEXT_CLIENT_VERSION,3,E.EGL_NONE),0);check(context!=E.EGL_NO_CONTEXT)
@@ -114,16 +110,14 @@ object SceneExporter {
             E.eglTerminate(display);display=E.EGL_NO_DISPLAY;E.eglReleaseThread()
             c.stop();codecStarted=false;c.release();codec=null;ins.release();input=null
             progress(82)
-            val output=if(request.hasAudio){
+            val output=if(audioTimeline!=null){
                 val af=File.createTempFile("scene-audio-", ".mp4",ctx.cacheDir);audioFile=af
-                val sfx=audioTimeline?.pcm()?:ShortArray(request.seconds*VoiceMix.RATE)
-                val pcm=request.voice?.let{VoiceMix.mix(sfx,it,request.voiceOffsetMs,request.voiceGain,request.duck)}?:sfx
-                ExportAudio.encode(pcm,VoiceMix.RATE,af,::checkCancel)
+                ExportAudio.encode(audioTimeline.pcm(),audioTimeline.sampleRate,af,::checkCancel)
                 progress(92)
                 val cf=File.createTempFile("scene-av-", ".mp4",ctx.cacheDir);combinedFile=cf
                 ExportAudio.combine(file,af,cf,::checkCancel);cf
             }else file
-            ExportAudio.validate(output,request.hasAudio,request.seconds)
+            ExportAudio.validate(output,request.audio,request.seconds)
             val retriever=MediaMetadataRetriever()
             try{retriever.setDataSource(output.absolutePath);val bitmap=retriever.getFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);checkNotNull(bitmap){"Cannot decode first frame"};bitmap.recycle()}finally{retriever.release()}
             checkCancel()

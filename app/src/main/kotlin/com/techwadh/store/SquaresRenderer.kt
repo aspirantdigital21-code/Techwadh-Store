@@ -5,6 +5,7 @@ import android.opengl.GLES30 as G
 import android.opengl.GLSurfaceView
 import com.techwadh.engine.StudioSession
 import com.techwadh.engine.SquareFrame
+import com.techwadh.engine.CubeFrame
 import com.techwadh.engine.ParticleFrame
 import com.techwadh.engine.ParticleReactor
 import com.techwadh.engine.ReactorProfile
@@ -61,13 +62,14 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
         }
         last=now
         val frame=StudioRuntime.frame(elapsed,false)
-        painter?.draw(frame,width,height,look,variant)?:run{G.glClearColor(0.025f,0.04f,0.075f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}
-        val metric=when(frame){is SquareFrame->frame.depth;is ParticleFrame->frame.count;else->0}
+        try{painter?.draw(frame,width,height,look,variant)?:run{G.glClearColor(0.025f,0.04f,0.075f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}}catch(e:Exception){failure="Renderer error: "+e.message;G.glDisable(G.GL_DEPTH_TEST);G.glClearColor(0.025f,0.04f,0.075f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}
+        val metric=when(frame){is SquareFrame->frame.depth;is ParticleFrame->frame.count;is CubeFrame->frame.rolls.toInt();else->0}
         if(metric!=reportedDepth && now-lastReport>=100_000_000L || now-lastReport>=500_000_000L){
             lastReport=now;reportedDepth=metric
             val title=when(frame){
                 is SquareFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" tiles  ·  Level "+frame.depth
                 is ParticleFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" / "+frame.limit+" particles  ·  "+frame.hits+" hits"
+                is CubeFrame->"${frame.rolls} rolls · ${frame.fits} fits · ${frame.phase}"
                 else->""
             }
             report(StudioRuntime.state().id,title,if(failure.isEmpty())gpu+"\n"+stats else failure)

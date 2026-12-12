@@ -6,6 +6,7 @@ import android.opengl.GLES30 as G
 import android.opengl.GLUtils
 import com.techwadh.engine.ParticleFrame
 import com.techwadh.engine.SquareFrame
+import com.techwadh.engine.CubeFrame
 
 /** Cached transparent overlay texture. Canvas draws Unicode and emoji; GLES composites premultiplied alpha. */
 class ExportOverlay(private val w:Int,private val h:Int,private val snapshot:TextLayers.ExportLayers):AutoCloseable{
@@ -35,6 +36,7 @@ class ExportOverlay(private val w:Int,private val h:Int,private val snapshot:Tex
         val count=when(frame){
             is SquareFrame->"${frame.count} tiles  ·  Level ${frame.depth}"
             is ParticleFrame->"${frame.count} / ${frame.limit} particles  ·  ${frame.hits} hits"
+            is CubeFrame->"${frame.rolls} rolls · ${frame.fits} fits · ${frame.phase}"
             else->""
         }
         val dynamic=snapshot.items.any{it.id=="live-counter"}

@@ -20,6 +20,7 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
     private var lastNs=-85_000_000L
     private var lastDepth=-1
     private var lastHits=-1L
+    private var lastRolls=-1L;private var lastFits=-1L
     private var previousNs=-1L
     var events=0
         private set
@@ -28,6 +29,7 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
         when(frame){
             is SquareFrame->{if(lastDepth>=0&&frame.depth!=lastDepth)event(ns,frame.depth,false);lastDepth=frame.depth}
             is ParticleFrame->{if(lastHits>=0&&frame.hits>lastHits)event(ns,(frame.hits-lastHits).coerceAtMost(4).toInt(),true);lastHits=frame.hits}
+            is CubeFrame->{if(lastFits>=0&&frame.fits>lastFits)event(ns,1,false)else if(lastRolls>=0&&frame.rolls>lastRolls)event(ns,1,true);lastRolls=frame.rolls;lastFits=frame.fits}
         }
     }
     fun event(ns:Long,index:Int,impact:Boolean){

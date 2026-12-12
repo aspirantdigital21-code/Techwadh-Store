@@ -5,7 +5,8 @@ package com.techwadh.engine
 class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
     private val registry=SceneRegistry<Any>(listOf(
         SceneDescriptor("recursive-squares","Recursive Squares",1) to {RecursiveSquares()},
-        SceneDescriptor("multiplication-reactor","Multiplication Reactor",1) to {ParticleReactor()}
+        SceneDescriptor("multiplication-reactor","Multiplication Reactor",1) to {ParticleReactor()},
+        SceneDescriptor("cube-continuum","Cube Continuum",1) to {CubeContinuum()}
     ))
     val descriptors get()=registry.descriptors
     private var active:Scene<Any>?=null
@@ -27,10 +28,11 @@ class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
         when(val s=active){
             is RecursiveSquares->{require(index in 0..4);s.maxDepth=index;s.seek(index);playing=false}
             is ParticleReactor->{require(index in ReactorProfile.caps.indices);s.limit=ReactorProfile.caps[index]}
+            is CubeContinuum->{s.dwellIndex=index;clock.reset()}
         }
     }
     fun configureExport(parameter:Int,variant:Int,speed:Double){this.parameter(parameter);this.variant(variant);this.speed=speed;reset();playing=true}
-    fun variant(index:Int){require(index in 0..4);val s=active;if(s is ParticleReactor&&s.variant!=index){s.variant=index;reset()}}
+    fun variant(index:Int){require(index in 0..4);val s=active;if(s is ParticleReactor&&s.variant!=index){s.variant=index;reset()};if(s is CubeContinuum&&s.variant!=index){s.variant=index;reset()}}
     private fun step(t:Long,dt:Double){if(playing)checkNotNull(active).step(t,dt*speed)}
     fun advanceLive(ns:Long){if(playing)clock.advanceLive(ns,::step)}
     fun advanceOffline(ticks:Int){if(playing)clock.advanceOffline(ticks,::step)}

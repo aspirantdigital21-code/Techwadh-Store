@@ -9,14 +9,16 @@ object StudioRuntime {
     private var session:StudioSession?=null
     private var visible=false
     private var background=false
-    private var soundSuppressed=false
     private var sound:StudioSound?=null
     private var lastDepth=-1
     private var lastHits=-1L
+    private var lastRolls=-1L;private var lastFits=-1L
+    private fun clearEvents(){lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1}
+    private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum"->2;else->3}
     private var parameter=4
     data class State(val id:String,val playing:Boolean,val speed:Double,val parameter:Int)
     @Synchronized fun initialize(context:Context,id:String){
-        if(session==null){session=StudioSession(id);parameter=if(id=="recursive-squares")4 else 3}
+        if(session==null){session=StudioSession(id);parameter=initialParameter(id)}
         if(sound==null)sound=StudioSound(context.applicationContext)
     }
     @Synchronized fun state():State {val s=checkNotNull(session);return State(s.id,s.playing,s.speed,parameter)}
@@ -25,14 +27,13 @@ object StudioRuntime {
     @Synchronized fun isBackground()=background
     @Synchronized fun setSound(value:Boolean){sound?.enabled=value;updateAudio()}
     @Synchronized fun setVolume(value:Float){sound?.volume=value.coerceIn(0f,1f)}
-    @Synchronized fun variant(value:Int){session?.variant(value);lastDepth=-1;lastHits=-1}
-    @Synchronized fun suppressSound(value:Boolean){soundSuppressed=value;updateAudio()}
-    private fun updateAudio(){sound?.active=(visible||background)&&!soundSuppressed}
+    @Synchronized fun variant(value:Int){session?.variant(value);clearEvents()}
+    private fun updateAudio(){sound?.active=visible||background}
     @Synchronized fun play(value:Boolean){session?.playing=value}
     @Synchronized fun speed(value:Double){session?.speed=value}
-    @Synchronized fun parameter(value:Int){session?.parameter(value);parameter=value;lastDepth=-1;lastHits=-1}
-    @Synchronized fun reset(){session?.reset();lastDepth=-1;lastHits=-1}
-    @Synchronized fun select(id:String){val s=checkNotNull(session);if(s.id!=id){s.switchTo(id);parameter=if(id=="recursive-squares")4 else 3;lastDepth=-1;lastHits=-1}}
+    @Synchronized fun parameter(value:Int){session?.parameter(value);parameter=value;clearEvents()}
+    @Synchronized fun reset(){session?.reset();clearEvents()}
+    @Synchronized fun select(id:String){val s=checkNotNull(session);if(s.id!=id){s.switchTo(id);parameter=initialParameter(id);clearEvents()}}
     @Synchronized fun frame(elapsed:Long,fromBackground:Boolean):Any {
         val s=checkNotNull(session)
         val shouldAdvance=if(fromBackground) background&&!visible else visible
@@ -42,6 +43,7 @@ object StudioRuntime {
             when(f){
                 is SquareFrame->{if(lastDepth>=0&&f.depth!=lastDepth)sound?.event(f.depth,false);lastDepth=f.depth}
                 is ParticleFrame->{if(lastHits>=0&&f.hits>lastHits)sound?.event((f.hits-lastHits).coerceAtMost(4).toInt(),true);lastHits=f.hits}
+                is CubeFrame->{if(lastFits>=0&&f.fits>lastFits)sound?.event(1,false)else if(lastRolls>=0&&f.rolls>lastRolls)sound?.event(1,true);lastRolls=f.rolls;lastFits=f.fits}
             }
         }
         return f

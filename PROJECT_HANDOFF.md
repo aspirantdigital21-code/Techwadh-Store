@@ -69,3 +69,7 @@ Run https://github.com/aspirantdigital21-code/Techwadh-Store/actions/runs/490000
 
 ## Automatic permanent password management (2026-12-12)
 Supersedes the manual password entry described above. The one-time Termux provisioner now generates a 256-bit random signing password (64 hex characters), saves it in private mode-600 storage and reuses it with the same PKCS12 key. Never prints credentials. Requires separate encrypted backup of key, password and certificate pin, with confirmation once per identity. Local/remote identity mismatch, missing original key or password stops setup rather than regenerating. GitHub CLI securely provisions the same four encrypted Actions secrets; existing release workflow signs automatically. The connector cannot set repository secrets or dispatch workflows directly; the user's authorized one-time Termux command provisions and dispatches Build-1. Real signing and physical install remain pending.
+
+### Automatic password validation
+Run https://github.com/aspirantdigital21-code/Techwadh-Store/actions/runs/49001057023 at 00ba8a5762b59a268b0939d394d4736d362671b2: Signing regression step completed successfully (real keytool, simulated GitHub). Full internal compilation/assembly is still in progress at recording time.
+Pinned provisioner blob 73692906bfe379261f00dc29198778b8fccd9969. Production credentials and actual signed APK still pending owner authorization and local provisioning. The previous manual-password command is superseded.

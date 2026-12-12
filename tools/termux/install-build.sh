@@ -8,7 +8,7 @@ for cmd in gh jq sha256sum apksigner aapt termux-open; do command -v "$cmd" >/de
 pin="$(cat "$HOME/.techwadh-signing/certificate.sha256")"
 [[ "$pin" =~ ^[a-f0-9]{64}$ ]]
 status="$(gh api "repos/$repo/actions/runs/$run")"
-jq -e --arg sha "$commit" '.head_sha==$sha and .head_branch=="main" and .event=="workflow_dispatch" and .path==".github/workflows/signed-release.yml" and .status=="completed" and .conclusion=="success"' <<< "$status" >/dev/null || { echo "Build-$build CI not successful for exact commit/run; stop."; exit 1; }
+jq -e --arg sha "$commit" '.head_sha==$sha and .head_branch=="main" and (.event=="workflow_dispatch" or .event=="push") and .path==".github/workflows/signed-release.yml" and .status=="completed" and .conclusion=="success"' <<< "$status" >/dev/null || { echo "Build-$build CI not successful for exact commit/run; stop."; exit 1; }
 tag="build-$build"; apk="TechWadh-Store-Build-$build.apk"
 release="$(gh api "repos/$repo/releases/tags/$tag")"
 jq -e --arg tag "$tag" '.tag_name==$tag and .draft==false' <<< "$release" >/dev/null

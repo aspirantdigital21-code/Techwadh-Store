@@ -2,111 +2,138 @@ package com.techwadh.store
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.opengl.GLSurfaceView
 import android.view.Gravity
 import android.view.WindowInsets
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.SeekBar
-import android.widget.TextView
+import android.widget.*
+import java.util.Locale
 
-/** Native studio preview; scene and controls stay separate from GL thread. */
 class MainActivity : Activity() {
     private var surface: GLSurfaceView? = null
     private var renderer: SquaresRenderer? = null
-    private var playing = true
-    private lateinit var playButton: Button
+    private var playing=true
+    private var look=StudioLook()
     private lateinit var state: TextView
     private lateinit var gpu: TextView
-    private val bg = Color.rgb(10,15,26)
-    private fun dp(n: Int) = (n * resources.displayMetrics.density + 0.5f).toInt()
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val root=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL; setBackgroundColor(bg)
-            setPadding(dp(16),dp(12),dp(16),dp(12))
-        }
-        if (Build.VERSION.SDK_INT >= 30) root.setOnApplyWindowInsetsListener { v,i ->
-            val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            v.setPadding(b.left+dp(16),b.top+dp(12),b.right+dp(16),b.bottom+dp(12)); i
-        }
-        setContentView(root)
-        fun label(s:String, size:Float, color:Int=Color.WHITE):TextView = TextView(this).apply {
-            text=s; textSize=size; setTextColor(color)
-        }
-        val muted=0xffa6b3cc.toInt()
-        root.addView(label("TECHWADH / STUDIO",13f,0xff65e8d4.toInt()))
-        root.addView(label("Recursive Squares",27f))
-        root.addView(label("GEOMETRY LAB  /  01",12f,muted))
-        state=label("1 tile  •  Level 0",17f); root.addView(state)
-        gpu=label("Initializing GPU…",11f,muted).apply { maxLines=3 }
-        val am=getSystemService(ActivityManager::class.java)
-        if(am.deviceConfigurationInfo.reqGlEsVersion >= 0x30000) {
-            val view=GLSurfaceView(this)
-            val engine=SquaresRenderer { frame, info ->
-                runOnUiThread {
-                    if (!isDestroyed) {
-                        state.text=java.text.NumberFormat.getIntegerInstance().format(frame.count)+" tiles  •  Level "+frame.depth
-                        gpu.text=info
-                    }
-                }
-            }
-            renderer=engine; surface=view
-            view.setEGLContextClientVersion(3); view.setEGLConfigChooser(8,8,8,8,0,0)
-            view.setPreserveEGLContextOnPause(false); view.setRenderer(engine)
-            root.addView(view,LinearLayout.LayoutParams(-1,0,1f).apply { topMargin=dp(8); bottomMargin=dp(8) })
-        } else {
-            root.addView(label("OpenGL ES 3.0 is not reported on this device. Diagnostics remain available.",16f),LinearLayout.LayoutParams(-1,0,1f))
-            gpu.text="GPU preview unavailable"
-        }
-        root.addView(gpu)
-        fun send(action:(SquaresRenderer)->Unit) { val e=renderer ?: return; surface?.queueEvent { action(e) } }
-        val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
-        fun button(title:String, click:()->Unit):Button=Button(this).apply {
-            text=title; isAllCaps=false; setOnClickListener { click() }
-            row.addView(this,LinearLayout.LayoutParams(0,dp(48),1f))
-        }
-        playButton=button("Pause") { playing=!playing; playButton.text=if(playing)"Pause" else "Play"; send { it.setPlaying(playing) } }
-        button("Restart") { send { it.reset() } }
-        button("Palette") { send { it.nextPalette() } }
-        root.addView(row)
-        val depthLabel=label("Max level: 4  •  6,561 tiles",14f,muted)
-        root.addView(depthLabel)
-        root.addView(SeekBar(this).apply {
-            max=4; progress=4; contentDescription="Maximum subdivision level"
-            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean) {
-                    if(fromUser) {
-                        val n=com.techwadh.engine.RecursiveSquares.side(p)
-                        depthLabel.text="Max level: "+p+"  •  "+java.text.NumberFormat.getIntegerInstance().format(n*n)+" tiles"
-                        playing=false; playButton.text="Play"; send { it.setDepth(p) }
-                    }
-                }
-                override fun onStartTrackingTouch(s:SeekBar?)=Unit
-                override fun onStopTrackingTouch(s:SeekBar?)=Unit
-            })
-        })
-        val speedLabel=label("Speed: 1.0×",14f,muted); root.addView(speedLabel)
-        root.addView(SeekBar(this).apply {
-            max=7; progress=3; contentDescription="Animation speed"
-            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean) {
-                    if(fromUser) { val speed=(p+1)*0.25; speedLabel.text="Speed: "+speed+"×"; send { it.setSpeed(speed) } }
-                }
-                override fun onStartTrackingTouch(s:SeekBar?)=Unit
-                override fun onStopTrackingTouch(s:SeekBar?)=Unit
-            })
-        })
-        root.addView(Button(this).apply {
-            text="Device diagnostics"; isAllCaps=false
-            setOnClickListener { startActivity(Intent(this@MainActivity,DiagnosticsActivity::class.java)) }
-        },LinearLayout.LayoutParams(-1,dp(48)))
-        if(surface==null) { for(i in 0 until row.childCount) row.getChildAt(i).isEnabled=false }
+    private lateinit var lookSummary: TextView
+    private lateinit var playButton: TextView
+    private val ink=0xffeaf1ff.toInt()
+    private val muted=0xffa3b3cc.toInt()
+    private val accent=0xff69e7d2.toInt()
+    private val panel=0xff18243a.toInt()
+    private fun dp(n:Int)=(n*resources.displayMetrics.density+0.5f).toInt()
+    private fun rounded(color:Int,r:Int=16,stroke:Int=0)=GradientDrawable().apply {
+        setColor(color); cornerRadius=dp(r).toFloat(); if(stroke!=0)setStroke(dp(1),stroke)
     }
-    override fun onStart() { super.onStart(); surface?.onResume(); val e=renderer; if(e!=null)surface?.queueEvent { e.resumeClock() } }
-    override fun onStop() { surface?.onPause(); super.onStop() }
+    private fun label(s:String,size:Float,color:Int=ink,bold:Boolean=false)=TextView(this).apply {
+        text=s; textSize=size; setTextColor(color); if(bold)setTypeface(typeface,Typeface.BOLD)
+    }
+    private fun send(action:(SquaresRenderer)->Unit) { val e=renderer?:return; surface?.queueEvent { action(e) } }
+    private fun applyLook(value:StudioLook) {
+        look=value
+        getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("bg",look.background).putInt("a",look.first).putInt("b",look.second).putInt("style",look.style).putInt("backdrop",look.backdrop).apply()
+        send { it.setLook(value) }
+        if(::lookSummary.isInitialized)lookSummary.text=StudioLook.styles[look.style]+"  ·  "+StudioLook.backdrops[look.backdrop]
+    }
+    private fun choose(title:String,items:List<String>,selected:Int,action:(Int)->Unit) {
+        AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(items.toTypedArray(),selected){d,i->action(i);d.dismiss()}.setNegativeButton("Cancel",null).show()
+    }
+    private fun colorDialog(title:String,initial:Int,onColor:(Int)->Unit) {
+        val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(12),dp(20),dp(8))}
+        val sample=TextView(this).apply { gravity=Gravity.CENTER; textSize=16f; setTypeface(typeface,Typeface.BOLD) }
+        body.addView(sample,LinearLayout.LayoutParams(-1,dp(58)))
+        val values=intArrayOf(Color.red(initial),Color.green(initial),Color.blue(initial))
+        fun refresh(){val c=Color.rgb(values[0],values[1],values[2]);sample.background=rounded(c,12);sample.text=String.format(Locale.US,"#%06X",c and 0xffffff);sample.setTextColor(if(0.299*values[0]+0.587*values[1]+0.114*values[2]>140)Color.BLACK else Color.WHITE)}
+        for(i in 0..2){
+            val t=label(listOf("Red","Green","Blue")[i],14f,muted);body.addView(t)
+            body.addView(SeekBar(this).apply{max=255;progress=values[i];contentDescription=t.text;progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent)
+                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                    override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){values[i]=p;refresh()}
+                    override fun onStartTrackingTouch(s:SeekBar?)=Unit
+                    override fun onStopTrackingTouch(s:SeekBar?)=Unit
+                })
+            })
+        }
+        refresh()
+        AlertDialog.Builder(this).setTitle(title).setView(body).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->onColor(Color.rgb(values[0],values[1],values[2]))}.show()
+    }
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs=getSharedPreferences("studio",MODE_PRIVATE)
+        look=StudioLook(prefs.getInt("bg",look.background),prefs.getInt("a",look.first),prefs.getInt("b",look.second),prefs.getInt("style",0).coerceIn(0,4),prefs.getInt("backdrop",1).coerceIn(0,3))
+        val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL; background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xff0b1220.toInt(),0xff111e35.toInt()));setPadding(dp(16),dp(10),dp(16),dp(10))}
+        if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener{v,i->val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout());v.setPadding(b.left+dp(16),b.top+dp(10),b.right+dp(16),b.bottom+dp(10));i}
+        setContentView(root)
+        val header=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+        header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
+        val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
+        heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));heading.addView(label("Recursive Squares",22f,ink,true))
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B02",12f,muted,true));root.addView(header)
+        val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
+        state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
+        info.addView(label("GEOMETRY / 09",10f,accent,true));root.addView(info)
+        val am=getSystemService(ActivityManager::class.java)
+        gpu=label("Initializing GPU…",10f,muted).apply{maxLines=3}
+        val preview=FrameLayout(this).apply{background=rounded(0xff0a1020.toInt(),16,0xff31425c.toInt());setPadding(dp(1),dp(1),dp(1),dp(1))}
+        root.addView(preview,LinearLayout.LayoutParams(-1,0,1.1f))
+        if(am.deviceConfigurationInfo.reqGlEsVersion>=0x30000){
+            val view=GLSurfaceView(this)
+            val engine=SquaresRenderer{frame,report->runOnUiThread{if(!isDestroyed){state.text=java.text.NumberFormat.getIntegerInstance().format(frame.count)+" tiles  ·  Level "+frame.depth;gpu.text=report}}}
+            renderer=engine;surface=view
+            view.setEGLContextClientVersion(3);view.setEGLConfigChooser(8,8,8,8,0,0);view.setPreserveEGLContextOnPause(false);view.setRenderer(engine)
+            preview.addView(view,FrameLayout.LayoutParams(-1,-1));send{it.setLook(look)}
+        }else preview.addView(label("OpenGL ES 3.0 unavailable. Diagnostics remain available.",16f))
+        root.addView(gpu)
+        val scroll=ScrollView(this).apply{isFillViewport=false;isVerticalScrollBarEnabled=false}
+        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        val controls=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,dp(6),0,dp(4))}
+        scroll.addView(controls)
+        fun section(title:String){controls.addView(label(title,12f,accent,true).apply{setPadding(0,dp(10),0,dp(5))})}
+        fun row():LinearLayout=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;controls.addView(this,LinearLayout.LayoutParams(-1,-2))}
+        fun action(row:LinearLayout,title:String,primary:Boolean=false,click:()->Unit):TextView=label(title,13f,if(primary)0xff09201c.toInt() else ink,true).apply{
+            gravity=Gravity.CENTER;minHeight=dp(44);background=rounded(if(primary)accent else panel,12);isClickable=true;isFocusable=true;setPadding(dp(5),dp(5),dp(5),dp(5));setOnClickListener{click()}
+            row.addView(this,LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(2),dp(3),dp(2),dp(3))})
+        }
+        section("PLAYBACK")
+        val playRow=row()
+        playButton=action(playRow,"Pause",true){playing=!playing;playButton.text=if(playing)"Pause" else "Play";val p=playing;send{it.setPlaying(p)}}
+        action(playRow,"Restart"){send{it.reset()}}
+        action(playRow,"Diagnostics"){startActivity(Intent(this,DiagnosticsActivity::class.java))}
+        fun slider(title:String,maxValue:Int,initial:Int,changed:(Int)->String){
+            val text=label(title,13f,muted);controls.addView(text)
+            controls.addView(SeekBar(this).apply{max=maxValue;progress=initial;contentDescription=title;progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent)
+                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                    override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){if(fromUser)text.text=changed(p)}
+                    override fun onStartTrackingTouch(s:SeekBar?)=Unit
+                    override fun onStopTrackingTouch(s:SeekBar?)=Unit
+                })
+            })
+        }
+        slider("Max depth 4  ·  6,561 tiles",4,4){p->playing=false;playButton.text="Play";send{it.setDepth(p)};val n=com.techwadh.engine.RecursiveSquares.side(p);"Max depth "+p+"  ·  "+java.text.NumberFormat.getIntegerInstance().format(n*n)+" tiles"}
+        slider("Speed 1.0×",7,3){p->val speed=(p+1)*0.25;send{it.setSpeed(speed)};"Speed "+speed+"×"}
+        section("LOOK & FEEL")
+        lookSummary=label("",13f,muted);controls.addView(lookSummary)
+        val r1=row()
+        action(r1,"Style"){choose("Tile material",StudioLook.styles,look.style){applyLook(look.copy(style=it))}}
+        action(r1,"Background"){choose("Background preset",StudioLook.backgrounds.map{it.first},-1){applyLook(look.copy(background=StudioLook.backgrounds[it].second))}}
+        action(r1,"Backdrop"){choose("Background style",StudioLook.backdrops,look.backdrop){applyLook(look.copy(backdrop=it))}}
+        val r2=row()
+        action(r2,"Palette"){choose("Tile palette",listOf("Aurora","Sunset","Lagoon","Gold","Silver","Amethyst"),-1){val p=StudioLook.palettes[it];applyLook(look.copy(first=p.first,second=p.second))}}
+        action(r2,"Color A"){colorDialog("First tile color",look.first){applyLook(look.copy(first=it))}}
+        action(r2,"Color B"){colorDialog("Second tile color",look.second){applyLook(look.copy(second=it))}}
+        val r3=row()
+        action(r3,"Custom BG"){colorDialog("Custom background",look.background){applyLook(look.copy(background=it))}}
+        action(r3,"Reset look"){applyLook(StudioLook())}
+        applyLook(look)
+    }
+    override fun onStart(){super.onStart();surface?.onResume();send{it.resumeClock()}}
+    override fun onStop(){surface?.onPause();super.onStop()}
 }

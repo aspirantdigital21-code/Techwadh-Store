@@ -1,5 +1,8 @@
 name: Signed APK release
 on:
+  push:
+    branches: [main]
+    paths: ['release/build-number.txt']
   workflow_dispatch:
     inputs:
       build_number:
@@ -47,6 +50,17 @@ jobs:
           fi
           test -f "$sdk_root/platforms/android-35/android.jar"
           test -x "$sdk_root/build-tools/35.0.0/aapt2"
+      - name: Resolve explicitly requested build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" = push ]]; then
+            n="$(cat release/build-number.txt)"
+          else
+            n="$BUILD_NUMBER"
+          fi
+          [[ "$n" =~ ^[1-9][0-9]{0,8}$ ]]
+          echo "BUILD_NUMBER=$n" >> "$GITHUB_ENV"
       - name: Validate release identity and allocation
         shell: bash
         run: |

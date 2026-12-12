@@ -37,7 +37,7 @@ class DiagnosticsActivity : Activity() {
         }
         setContentView(scroll)
         add("TECHWADH / STUDIO", 26f)
-        add("Foundation diagnostics · no renderer benchmark yet", 15f, 0xff80cbc4.toInt())
+        add("Device diagnostics · codec declarations and runtime probe", 15f, 0xff80cbc4.toInt())
         val am = getSystemService(ActivityManager::class.java)
         val memory = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         val clock = FixedStepClock()
@@ -46,6 +46,18 @@ class DiagnosticsActivity : Activity() {
             add("Thermal status: ${getSystemService(PowerManager::class.java).currentThermalStatus}", 16f)
         }
         val output = TextView(this).apply { text = "Querying codec declarations…"; textSize = 15f; setTextColor(Color.WHITE) }
+        val probeResult=TextView(this).apply { text="Encoder runtime test not run"; textSize=15f; setTextColor(Color.WHITE) }
+        val probe=android.widget.Button(this).apply {
+            text="Run 720p AVC surface test"
+            setOnClickListener {
+                isEnabled=false; probeResult.text="Encoding 30 test frames…"
+                Thread {
+                    val result=runCatching { EncoderProbe.run(cacheDir) }.getOrElse { "Test failed: "+it.javaClass.simpleName+" — "+it.message }
+                    runOnUiThread { if(!isDestroyed){probeResult.text=result;isEnabled=true} }
+                }.start()
+            }
+        }
+        body.addView(probe);body.addView(probeResult)
         body.addView(output)
         Thread {
             val report = runCatching {
@@ -53,7 +65,7 @@ class DiagnosticsActivity : Activity() {
                     info.supportedTypes.filter { it.equals("video/avc", true) || it.equals("video/hevc", true) }.mapNotNull { type ->
                         runCatching {
                             val caps = info.getCapabilitiesForType(type).videoCapabilities
-                            "${info.name} / $type\n720x1280@30: ${caps.areSizeAndRateSupported(720,1280,30.0)}\n1080x1920@30: ${caps.areSizeAndRateSupported(1080,1920,30.0)}\n1080x1920@60: ${caps.areSizeAndRateSupported(1080,1920,60.0)}"
+                            "${info.name} / $type\n720x1280@30: ${caps.areSizeAndRateSupported(720,1280,30.0)}\n1080x1920@30: ${caps.areSizeAndRateSupported(1080,1920,30.0)}\n1080x1920@60: ${caps.areSizeAndRateSupported(1080,1920,60.0)}\n1920x1080@30: ${caps.areSizeAndRateSupported(1920,1080,30.0)}"
                         }.getOrNull()
                     }
                 }.joinToString("\n\n").ifBlank { "No AVC/HEVC encoder reported" }

@@ -9,7 +9,7 @@ import com.techwadh.engine.SquareFrame
 import com.techwadh.engine.CubeFrame
 
 /** Cached transparent overlay texture. Canvas draws Unicode and emoji; GLES composites premultiplied alpha. */
-class ExportOverlay(private val w:Int,private val h:Int,private val snapshot:TextLayers.ExportLayers):AutoCloseable{
+class ExportOverlay(private val w:Int,private val h:Int,private var snapshot:TextLayers.ExportLayers):AutoCloseable{
     private val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
     private val canvas=Canvas(bitmap)
     private var program=0;private var texture=0;private var vao=0
@@ -31,6 +31,7 @@ class ExportOverlay(private val w:Int,private val h:Int,private val snapshot:Tex
         G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_WRAP_S,G.GL_CLAMP_TO_EDGE);G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_WRAP_T,G.GL_CLAMP_TO_EDGE)
         GLUtils.texImage2D(G.GL_TEXTURE_2D,0,bitmap,0)
     }
+    fun update(value:TextLayers.ExportLayers){if(snapshot!=value){snapshot=value;lastCounter=null}}
     fun draw(frame:Any,index:Int){
         if(snapshot.items.isEmpty())return
         val count=when(frame){

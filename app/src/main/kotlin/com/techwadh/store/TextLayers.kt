@@ -42,7 +42,7 @@ class TextLayers(private val context:Context,private val preview:FrameLayout,pri
         override fun onTouchEvent(event:MotionEvent)=touch(event)
     }
     init{preview.addView(canvasView,FrameLayout.LayoutParams(-1,-1))}
-    private fun refresh(){dirty=true;canvasView.invalidate()}
+    private fun refresh(){dirty=true;canvasView.invalidate();if(scene.isNotEmpty())LiveCapture.setLayers(scene,exportSnapshot(context.resources.displayMetrics.widthPixels).let{it.copy(items=it.items.map{l->if(l.id=="live-counter")l.copy(text="Live count")else l})})}
     private fun measureAll(){
         if(!dirty||canvasView.width<=0||canvasView.height<=0)return
         measured=layers.filter(::visible).map{OverlayComposition.measure(item(it),canvasView.width,canvasView.height,scaled)}

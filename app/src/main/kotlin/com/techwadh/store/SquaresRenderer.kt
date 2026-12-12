@@ -63,6 +63,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
         last=now
         val frame=StudioRuntime.frame(elapsed,false)
         try{painter?.draw(frame,width,height,look,variant)?:run{G.glClearColor(0.025f,0.04f,0.075f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}}catch(e:Exception){failure="Renderer error: "+e.message;G.glDisable(G.GL_DEPTH_TEST);G.glClearColor(0.025f,0.04f,0.075f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}
+        if(failure.isEmpty()&&painter!=null)LiveCapture.offer(frame,look,variant,now)
         val metric=when(frame){is SquareFrame->frame.depth;is ParticleFrame->frame.count;is CubeFrame->frame.rolls.toInt();else->0}
         if(metric!=reportedDepth && now-lastReport>=100_000_000L || now-lastReport>=500_000_000L){
             lastReport=now;reportedDepth=metric

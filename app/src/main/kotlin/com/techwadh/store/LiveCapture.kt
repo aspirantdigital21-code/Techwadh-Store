@@ -1,0 +1,125 @@
+package com.techwadh.store
+
+import android.content.Context
+import com.techwadh.engine.*
+import java.io.*
+import java.util.concurrent.ArrayBlockingQueue
+
+/** Versioned native render-state journal. Samples actual preview, not Android screen pixels.
+ * Producer never blocks on disk. A full queue ends the take with an explicit error. */
+object LiveCapture {
+    private const val MAGIC=0x54575332
+    private const val FPS=30
+    private const val LIMIT=1024L*1024*1024
+    private const val RESERVE=128L*1024*1024
+    data class Sample(val index:Int,val frame:Any,val look:StudioLook,val variant:Int,val layers:TextLayers.ExportLayers,val gain:Float)
+    data class Take(val file:File,val frames:Int){val seconds:Int get()=(frames+FPS-1)/FPS}
+    data class State(val active:Boolean=false,val saving:Boolean=false,val frames:Int=0,val message:String="")
+    @Volatile var state=State()
+        private set
+    @Volatile private var job:Job?=null
+    @Volatile private var overlays:Pair<String,TextLayers.ExportLayers>?=null
+    @Volatile private var gain=0.9f
+    @Volatile private var enabled=true
+    private class Job(val file:File){
+        val queue=ArrayBlockingQueue<Sample>(24)
+        @Volatile var accepting=true
+        @Volatile var error:String?=null
+        var firstNs=-1L;var lastIndex=-1
+    }
+    fun setLayers(scene:String,layers:TextLayers.ExportLayers){overlays=scene to layers}
+    fun setGain(value:Float){gain=value.coerceIn(0f,1f)}
+    fun setEnabled(value:Boolean){enabled=value}
+    @Synchronized fun latest(ctx:Context):Take? {
+        val prefs=ctx.getSharedPreferences("capture",Context.MODE_PRIVATE)
+        val name=prefs.getString("file",null)?:return null
+        if(!name.matches(Regex("take-[a-zA-Z0-9-]+[.]bin")))return null
+        val f=File(ctx.filesDir,name);val n=prefs.getInt("frames",0)
+        return if(f.isFile&&n>0)Take(f,n)else null
+    }
+    @Synchronized fun start(ctx:Context){
+        check(job==null){"A take is still being saved"}
+        check(ctx.filesDir.usableSpace>RESERVE*2){"Not enough storage for recording"}
+        val context=ctx.applicationContext;val f=File.createTempFile("capture-", ".part",context.filesDir);val j=Job(f)
+        job=j;state=State(active=true,message="Recording")
+        Thread({write(context,j)},"StudioCapture").start()
+    }
+    @Synchronized fun stop(){
+        val j=job?:return;j.accepting=false;state=state.copy(active=false,saving=true,message="Saving take")
+    }
+    @Synchronized fun offer(frame:Any,look:StudioLook,variant:Int,now:Long){
+        val j=job?:return;if(!j.accepting)return
+        if(j.firstNs<0)j.firstNs=now
+        val index=((now-j.firstNs).coerceAtLeast(0)*FPS/1_000_000_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if(index<=j.lastIndex)return
+        if(index>=FPS*3600){stop();return}
+        val id=when(frame){is SquareFrame->"recursive-squares";is ParticleFrame->"multiplication-reactor";is CubeFrame->"cube-continuum";else->return}
+        val layer=overlays?.takeIf{it.first==id}?.second?:TextLayers.ExportLayers(emptyList(),1f)
+        if(!j.queue.offer(Sample(index,frame,look,variant,layer,if(enabled)gain else 0f))){
+            j.error="Recording stopped: storage writer could not keep up";stop();return
+        }
+        j.lastIndex=index;state=State(active=true,frames=index+1,message="Recording")
+    }
+    private fun write(ctx:Context,j:Job){
+        var count=0;var samples=0;var limitReached=false
+        var result=State(message="Capture failed")
+        try{
+            DataOutputStream(BufferedOutputStream(FileOutputStream(j.file),65536)).use{out->
+                out.writeInt(MAGIC)
+                while(j.accepting||j.queue.isNotEmpty()){
+                    val s=j.queue.poll(100,java.util.concurrent.TimeUnit.MILLISECONDS)?:continue
+                    writeSample(out,s);count=s.index+1;samples++
+                    if(samples%15==0){out.flush();if(j.file.length()>LIMIT||ctx.filesDir.usableSpace<RESERVE){synchronized(this){j.accepting=false;j.queue.clear()};limitReached=true;break}}
+                }
+                out.writeInt(-1);out.flush()
+            }
+            check(count>0){"No frames captured"}
+            check(j.error==null){j.error.orEmpty()}
+            val previous=latest(ctx)
+            val final=File(ctx.filesDir,"take-"+java.util.UUID.randomUUID()+".bin")
+            check(j.file.renameTo(final)){"Cannot finalize take"}
+            val saved=ctx.getSharedPreferences("capture",Context.MODE_PRIVATE).edit().putString("file",final.name).putInt("frames",count).commit()
+            if(!saved){final.delete();error("Cannot save take metadata")}
+            // Explicit replacement was confirmed before starting; old take survives until success.
+            previous?.file?.delete()
+            result=State(frames=count,message=if(limitReached)"Take saved · storage safety limit" else "Take saved")
+        }catch(e:Exception){result=State(message="Capture failed: "+(e.message?:e.javaClass.simpleName))}
+        finally{j.file.delete();synchronized(this){if(job===j){job=null;state=result}}}
+    }
+    private fun writeSample(o:DataOutputStream,s:Sample){
+        o.writeInt(s.index);o.writeInt(s.variant);o.writeFloat(s.gain)
+        with(s.look){o.writeInt(background);o.writeInt(first);o.writeInt(second);o.writeInt(style);o.writeInt(backdrop)}
+        when(val f=s.frame){
+            is SquareFrame->{o.writeByte(1);o.writeInt(f.depth);o.writeFloat(f.fraction);o.writeInt(f.palette)}
+            is ParticleFrame->{o.writeByte(2);o.writeInt(f.count);o.writeFloat(f.angle);o.writeInt(f.limit);o.writeLong(f.hits);o.writeInt(f.variant);for(x in f.packed)o.writeFloat(x)}
+            is CubeFrame->{o.writeByte(3);o.writeFloat(f.x);o.writeFloat(f.y);o.writeFloat(f.z);o.writeFloat(f.axisX);o.writeFloat(f.axisZ);o.writeFloat(f.degrees);o.writeInt(f.variant);o.writeLong(f.rolls);o.writeLong(f.fits);o.writeUTF(f.phase);o.writeInt(f.targetX);o.writeInt(f.targetZ);o.writeLong(f.stage);o.writeInt(f.trackW);o.writeInt(f.trackD);o.writeFloat(f.local);o.writeBoolean(f.classic)}
+            else->error("Unknown scene frame")
+        }
+        o.writeFloat(s.layers.pixelsPerSpAt720);o.writeInt(s.layers.items.size)
+        for(l in s.layers.items){o.writeUTF(l.id);o.writeUTF(l.text);o.writeInt(l.color);o.writeFloat(l.size);o.writeFloat(l.x);o.writeFloat(l.y)}
+    }
+    class Reader(file:File):Closeable{
+        private val input=DataInputStream(BufferedInputStream(FileInputStream(file),65536))
+        private var next:Sample?=null;private var current:Sample?=null;private var last=-1
+        init{try{check(input.readInt()==MAGIC){"Unsupported capture format"};next=read()}catch(e:Exception){input.close();throw e}}
+        private fun read():Sample?{
+            val i=input.readInt();if(i==-1)return null;check(i>last);last=i
+            val v=input.readInt();val gain=input.readFloat()
+            val look=StudioLook(input.readInt(),input.readInt(),input.readInt(),input.readInt(),input.readInt())
+            val frame=when(input.readUnsignedByte()){
+                1->SquareFrame(input.readInt(),input.readFloat(),input.readInt())
+                2->{val n=input.readInt();check(n in 0..ParticleReactor.CAPACITY);val a=input.readFloat();val l=input.readInt();val h=input.readLong();val p=input.readInt();ParticleFrame(n,a,l,h,FloatArray(n*3){input.readFloat()},p)}
+                3->CubeFrame(input.readFloat(),input.readFloat(),input.readFloat(),input.readFloat(),input.readFloat(),input.readFloat(),input.readInt(),input.readLong(),input.readLong(),input.readUTF(),input.readInt(),input.readInt(),input.readLong(),input.readInt(),input.readInt(),input.readFloat(),input.readBoolean())
+                else->error("Unknown capture scene")
+            }
+            val scale=input.readFloat();val n=input.readInt();check(n in 0..14)
+            val layers=List(n){OverlayComposition.Item(input.readUTF(),input.readUTF(),input.readInt(),input.readFloat(),input.readFloat(),input.readFloat())}
+            return Sample(i,frame,look,v,TextLayers.ExportLayers(layers,scale),gain)
+        }
+        fun at(index:Int):Sample{
+            while(next!=null&&next!!.index<=index){current=next;next=read()}
+            return checkNotNull(current){"Capture missing first frame"}
+        }
+        override fun close(){input.close()}
+    }
+}

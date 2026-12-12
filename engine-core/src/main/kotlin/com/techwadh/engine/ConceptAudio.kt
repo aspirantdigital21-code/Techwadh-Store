@@ -14,9 +14,12 @@ object ConceptAudio {
     }
 }
 class ConceptAudioTimeline(seconds:Int,private val gain:Float){
-    init{require(seconds in 1..30&&gain in 0f..1f)}
+    init{require(seconds in 1..3600&&gain in 0f..1f)}
     val sampleRate=48000
-    private val mix=IntArray(seconds*sampleRate)
+    val totalSamples=seconds*sampleRate
+    private data class Cue(val start:Int,val index:Int,val impact:Boolean,val gain:Float)
+    private val cues=ArrayList<Cue>()
+    private var kind=0
     private var lastNs=-85_000_000L
     private var lastDepth=-1
     private var lastHits=-1L
@@ -24,25 +27,37 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
     private var previousNs=-1L
     var events=0
         private set
-    fun observe(frame:Any,ns:Long){
+    fun observe(frame:Any,ns:Long,frameGain:Float=gain){
         require(ns>=0&&ns>=previousNs);previousNs=ns
+        val next=when(frame){is SquareFrame->1;is ParticleFrame->2;is CubeFrame->3;else->0}
+        if(kind!=next){lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1;kind=next}
         when(frame){
-            is SquareFrame->{if(lastDepth>=0&&frame.depth!=lastDepth)event(ns,frame.depth,false);lastDepth=frame.depth}
-            is ParticleFrame->{if(lastHits>=0&&frame.hits>lastHits)event(ns,(frame.hits-lastHits).coerceAtMost(4).toInt(),true);lastHits=frame.hits}
-            is CubeFrame->{if(lastFits>=0&&frame.fits>lastFits)event(ns,1,false)else if(lastRolls>=0&&frame.rolls>lastRolls)event(ns,1,true);lastRolls=frame.rolls;lastFits=frame.fits}
+            is SquareFrame->{if(lastDepth>=0&&frame.depth!=lastDepth)event(ns,frame.depth,false,frameGain);lastDepth=frame.depth}
+            is ParticleFrame->{if(lastHits>=0&&frame.hits>lastHits)event(ns,(frame.hits-lastHits).coerceAtMost(4).toInt(),true,frameGain);lastHits=frame.hits}
+            is CubeFrame->{if(lastFits>=0&&frame.fits>lastFits)event(ns,1,false,frameGain)else if(lastRolls>=0&&frame.rolls>lastRolls)event(ns,1,true,frameGain);lastRolls=frame.rolls;lastFits=frame.fits}
         }
     }
-    fun event(ns:Long,index:Int,impact:Boolean){
-        require(ns>=0)
-        if(ns-lastNs<85_000_000L||ns>=mix.size.toLong()*1_000_000_000L/sampleRate)return
+    fun event(ns:Long,index:Int,impact:Boolean,eventGain:Float=gain){
+        require(ns>=0&&eventGain in 0f..1f)
+        if(ns-lastNs<85_000_000L||ns>=totalSamples.toLong()*1_000_000_000L/sampleRate)return
         lastNs=ns;events++
-        val start=(ns*sampleRate/1_000_000_000L).toInt()
-        val rate=ConceptAudio.rate(index,impact).toDouble()
-        val count=ceil(ConceptAudio.duration(impact)*sampleRate/rate).toInt()
-        for(i in 0 until minOf(count,mix.size-start)){
-            val v=(ConceptAudio.sample(i.toDouble()*rate/sampleRate,impact)*gain).toInt()
-            mix[start+i]+=v
-        }
+        if(eventGain>0f)cues.add(Cue((ns*sampleRate/1_000_000_000L).toInt(),index,impact,eventGain))
     }
-    fun pcm():ShortArray=ShortArray(mix.size){mix[it].coerceIn(-32767,32767).toShort()}
+    /** Generates only the requested PCM block. Event list grows at <=12 cues/sec. */
+    fun block(offset:Int,count:Int):ShortArray{
+        require(offset>=0&&count>=0&&offset.toLong()+count<=totalSamples)
+        val mix=IntArray(count)
+        var lo=0;var hi=cues.size
+        while(lo<hi){val m=(lo+hi)/2;if(cues[m].start<offset-sampleRate/2)lo=m+1 else hi=m}
+        for(k in lo until cues.size){
+            val e=cues[k];if(e.start>=offset+count)break
+            val rate=ConceptAudio.rate(e.index,e.impact).toDouble()
+            val end=e.start+ceil(ConceptAudio.duration(e.impact)*sampleRate/rate).toInt()
+            for(i in maxOf(offset,e.start) until minOf(offset+count,end)){
+                mix[i-offset]+=(ConceptAudio.sample((i-e.start).toDouble()*rate/sampleRate,e.impact)*e.gain).toInt()
+            }
+        }
+        return ShortArray(count){mix[it].coerceIn(-32767,32767).toShort()}
+    }
+    fun pcm():ShortArray{require(totalSamples<=30*sampleRate);return block(0,totalSamples)}
 }

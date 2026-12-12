@@ -7,7 +7,7 @@ import java.nio.ByteOrder
 
 /** Sequential AAC-LC encoding and lossless remux. No microphone or screen capture. */
 object ExportAudio {
-    fun encode(pcm:ShortArray,rate:Int,file:File,checkCancel:()->Unit){
+    fun encode(totalSamples:Int,rate:Int,file:File,checkCancel:()->Unit,read:(Int,Int)->ShortArray){
         val c=MediaCodec.createEncoderByType("audio/mp4a-latm")
         var m:MediaMuxer?=null;var started=false;var codecStarted=false
         try {
@@ -26,10 +26,10 @@ object ExportAudio {
                     val i=c.dequeueInputBuffer(5000)
                     if(i>=0){
                         val b=checkNotNull(c.getInputBuffer(i));b.clear();b.order(ByteOrder.LITTLE_ENDIAN)
-                        val n=minOf(b.remaining()/2,4096,pcm.size-offset)
+                        val n=minOf(b.remaining()/2,4096,totalSamples-offset)
                         val pts=offset*1_000_000L/rate
-                        if(offset==pcm.size){c.queueInputBuffer(i,0,0,pts,MediaCodec.BUFFER_FLAG_END_OF_STREAM);inputEos=true}
-                        else{check(n>0);for(k in 0 until n)b.putShort(pcm[offset+k]);c.queueInputBuffer(i,0,n*2,pts,0);offset+=n}
+                        if(offset==totalSamples){c.queueInputBuffer(i,0,0,pts,MediaCodec.BUFFER_FLAG_END_OF_STREAM);inputEos=true}
+                        else{check(n>0);val pcm=read(offset,n);check(pcm.size==n);for(k in 0 until n)b.putShort(pcm[k]);c.queueInputBuffer(i,0,n*2,pts,0);offset+=n}
                         progress=true
                     }
                 }
@@ -49,7 +49,7 @@ object ExportAudio {
                 if(progress)idle=System.nanoTime()
                 check(System.nanoTime()-idle<15_000_000_000L){"AAC encoder stalled"}
             }
-            check(started&&written>0&&offset==pcm.size){"AAC track incomplete"}
+            check(started&&written>0&&offset==totalSamples){"AAC track incomplete"}
             mux.stop();started=false
         }finally{
             if(started)runCatching{m?.stop()};runCatching{m?.release()};if(codecStarted)runCatching{c.stop()};runCatching{c.release()}

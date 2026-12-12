@@ -25,16 +25,20 @@ object SceneExporter {
     }
     val profiles=listOf(Profile(720,1280,30),Profile(720,1280,60),Profile(1080,1920,30),Profile(1080,1920,60),Profile(1440,2560,30))
     data class Request(val scene:String,val look:StudioLook,val variant:Int,val parameter:Int,val speed:Double,val layers:TextLayers.ExportLayers,
-        val profile:Profile,val seconds:Int,val mime:String,val audio:Boolean,val gain:Float)
+        val profile:Profile,val seconds:Int,val mime:String,val audio:Boolean,val gain:Float,val recorded:LiveCapture.Take?=null)
     data class Result(val uri:Uri,val name:String,val frames:Int,val bytes:Long)
     fun run(ctx:Context,request:Request,cancel:AtomicBoolean,progress:(Int)->Unit):Result{
         check(Build.VERSION.SDK_INT>=29){"Gallery export requires Android 10+"}
         require(request.profile in profiles&&request.mime in listOf("video/avc","video/hevc"))
         val (w,h,fps)=request.profile;val mime=request.mime
         val timeline=ExportTimeline(fps,request.seconds);val frames=timeline.frames
+        require(request.recorded==null||fps==30){"Recorded sessions export at 30 FPS"}
+        val estimate=(w.toLong()*h*fps/7).coerceIn(2_000_000L,35_000_000L)*request.seconds/8
+        check(ctx.cacheDir.usableSpace>estimate*3+128L*1024*1024){"Not enough space for temporary and final MP4 files"}
         val audioTimeline=if(request.audio)ConceptAudioTimeline(request.seconds,request.gain) else null
         val file=File.createTempFile("scene-export-", ".mp4",ctx.cacheDir)
         var audioFile:File?=null;var combinedFile:File?=null
+        var reader:LiveCapture.Reader?=null
         var session:StudioSession?=null;var painter:ScenePainter?=null;var overlay:ExportOverlay?=null
         fun checkCancel(){if(cancel.get())throw CancellationException("Export cancelled")}
         var codec:MediaCodec?=null;var mux:MediaMuxer?=null;var input:android.view.Surface?=null
@@ -53,13 +57,14 @@ object SceneExporter {
             display=E.eglGetDisplay(E.EGL_DEFAULT_DISPLAY);check(display!=E.EGL_NO_DISPLAY)
             check(E.eglInitialize(display,IntArray(1),0,IntArray(1),0))
             val configs=arrayOfNulls<android.opengl.EGLConfig>(1);val count=IntArray(1)
-            val attrs=intArrayOf(E.EGL_RED_SIZE,8,E.EGL_GREEN_SIZE,8,E.EGL_BLUE_SIZE,8,E.EGL_DEPTH_SIZE,if(request.scene=="cube-continuum")16 else 0,E.EGL_RENDERABLE_TYPE,0x40,E.EGL_SURFACE_TYPE,E.EGL_WINDOW_BIT,0x3142,1,E.EGL_NONE)
+            val attrs=intArrayOf(E.EGL_RED_SIZE,8,E.EGL_GREEN_SIZE,8,E.EGL_BLUE_SIZE,8,E.EGL_DEPTH_SIZE,if(request.scene=="cube-continuum"||request.recorded!=null)16 else 0,E.EGL_RENDERABLE_TYPE,0x40,E.EGL_SURFACE_TYPE,E.EGL_WINDOW_BIT,0x3142,1,E.EGL_NONE)
             check(E.eglChooseConfig(display,attrs,0,configs,0,1,count,0)&&count[0]>0)
             val cfg=checkNotNull(configs[0])
             context=E.eglCreateContext(display,cfg,E.EGL_NO_CONTEXT,intArrayOf(E.EGL_CONTEXT_CLIENT_VERSION,3,E.EGL_NONE),0);check(context!=E.EGL_NO_CONTEXT)
             surface=E.eglCreateWindowSurface(display,cfg,ins,intArrayOf(E.EGL_NONE),0);check(surface!=E.EGL_NO_SURFACE)
             check(E.eglMakeCurrent(display,surface,surface,context))
             val s=StudioSession(request.scene);session=s;s.configureExport(request.parameter,request.variant,request.speed)
+            reader=request.recorded?.let{LiveCapture.Reader(it.file)}
             val p=ScenePainter();painter=p;p.initialize()
             val o=ExportOverlay(w,h,request.layers);overlay=o;o.initialize()
             val info=MediaCodec.BufferInfo()
@@ -81,8 +86,12 @@ object SceneExporter {
             }
             repeat(frames){i->
                 checkCancel();drain(0)
-                if(i>0)s.advanceOffline(timeline.ticksPerFrame)
-                val frame=s.snapshot();audioTimeline?.observe(frame,timeline.timestampNs(i));p.draw(frame,w,h,request.look,request.variant);o.draw(frame,i)
+                val recorded=reader?.at(i)
+                if(recorded==null&&i>0)s.advanceOffline(timeline.ticksPerFrame)
+                val frame=recorded?.frame?:s.snapshot()
+                audioTimeline?.observe(frame,timeline.timestampNs(i),request.gain*(recorded?.gain?:1f))
+                if(recorded!=null)o.update(recorded.layers)
+                p.draw(frame,w,h,recorded?.look?:request.look,recorded?.variant?:request.variant);o.draw(frame,i)
                 check(G.glGetError()==G.GL_NO_ERROR){"OpenGL export error"}
                 check(EGLExt.eglPresentationTimeANDROID(display,surface,timeline.timestampNs(i)));check(E.eglSwapBuffers(display,surface));drain(0)
                 if(i%10==0)progress(i*80/frames)
@@ -112,7 +121,7 @@ object SceneExporter {
             progress(82)
             val output=if(audioTimeline!=null){
                 val af=File.createTempFile("scene-audio-", ".mp4",ctx.cacheDir);audioFile=af
-                ExportAudio.encode(audioTimeline.pcm(),audioTimeline.sampleRate,af,::checkCancel)
+                ExportAudio.encode(audioTimeline.totalSamples,audioTimeline.sampleRate,af,::checkCancel,audioTimeline::block)
                 progress(92)
                 val cf=File.createTempFile("scene-av-", ".mp4",ctx.cacheDir);combinedFile=cf
                 ExportAudio.combine(file,af,cf,::checkCancel);cf
@@ -127,7 +136,7 @@ object SceneExporter {
             progress(100);return Result(uri,name,frames,bytes)
         } finally {
             if(display!=E.EGL_NO_DISPLAY&&context!=E.EGL_NO_CONTEXT&&surface!=E.EGL_NO_SURFACE){runCatching{overlay?.close()};runCatching{painter?.close()}}
-            runCatching{session?.close()}
+            runCatching{reader?.close()};runCatching{session?.close()}
             if(display!=E.EGL_NO_DISPLAY){E.eglMakeCurrent(display,E.EGL_NO_SURFACE,E.EGL_NO_SURFACE,E.EGL_NO_CONTEXT);if(surface!=E.EGL_NO_SURFACE)E.eglDestroySurface(display,surface);if(context!=E.EGL_NO_CONTEXT)E.eglDestroyContext(display,context);E.eglTerminate(display);E.eglReleaseThread()}
             if(started)runCatching{mux?.stop()};runCatching{mux?.release()};if(codecStarted)runCatching{codec?.stop()};runCatching{codec?.release()};runCatching{input?.release()};file.delete();audioFile?.delete();combinedFile?.delete()
         }

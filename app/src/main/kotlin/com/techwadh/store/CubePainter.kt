@@ -6,6 +6,7 @@ import android.opengl.Matrix
 import com.techwadh.engine.CubeContinuum
 import com.techwadh.engine.CubeFrame
 import com.techwadh.engine.NestedCube
+import com.techwadh.engine.NestedCinema
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.*
@@ -14,7 +15,7 @@ import kotlin.math.*
  * Same painter is used by preview and encoder. Contact shadow is an approximation. */
 class CubePainter:AutoCloseable{
     private var program=0;private var vao=0;private var vbo=0
-    private var modelLoc=-1;private var vpLoc=-1;private var colorLoc=-1;private var eyeLoc=-1;private var styleLoc=-1;private var detailLoc=-1;private var ballLoc=-1
+    private var modelLoc=-1;private var vpLoc=-1;private var colorLoc=-1;private var eyeLoc=-1;private var styleLoc=-1;private var detailLoc=-1;private var ballLoc=-1;private var contactLoc=-1
     private val shellRoot=FloatArray(16)
     private val model=FloatArray(16);private val view=FloatArray(16);private val projection=FloatArray(16);private val vp=FloatArray(16)
     fun initialize(){
@@ -26,7 +27,7 @@ class CubePainter:AutoCloseable{
         """.trimIndent())
         val fs=try{shader(G.GL_FRAGMENT_SHADER, """#version 300 es
             precision highp float;precision highp int;
-            in vec3 normal;in vec3 world;in vec3 local;uniform vec3 uColor,uEye,uBall;uniform int uStyle,uDetail;out vec4 frag;
+            in vec3 normal;in vec3 world;in vec3 local;uniform vec3 uColor,uEye,uBall;uniform int uStyle,uDetail;uniform vec4 uContact;out vec4 frag;
             void main(){
                 vec3 n=normalize(normal);vec3 l=normalize(vec3(-0.6,1.0,0.45));vec3 v=normalize(uEye-world);
                 float diffuse=max(dot(n,l),0.0);float spec=pow(max(dot(n,normalize(l+v)),0.0),32.0);
@@ -44,12 +45,17 @@ class CubePainter:AutoCloseable{
                     float dist=length((world.xz-uBall.xz)*vec2(1.0,0.9));
                     float shadow=exp(-dist*dist*3.6)*0.50*exp(-max(uBall.y-0.5,0.0)*2.0);c*=1.0-shadow;
                 }
+                if(uContact.w>0.0&&n.y>0.5){
+                    vec2 d=(world.xz-uContact.xy)/uContact.z;
+                    float soft=exp(-dot(d,d)*2.8)*uContact.w;
+                    c*=1.0-soft;
+                }
                 frag=vec4(clamp(c,0.0,1.0),1.0);
             }
         """.trimIndent())}catch(e:Exception){G.glDeleteShader(vs);throw e}
         program=G.glCreateProgram();G.glAttachShader(program,vs);G.glAttachShader(program,fs);G.glLinkProgram(program)
         G.glDeleteShader(vs);G.glDeleteShader(fs);val n=IntArray(1);G.glGetProgramiv(program,G.GL_LINK_STATUS,n,0);check(n[0]!=0){G.glGetProgramInfoLog(program)}
-        modelLoc=G.glGetUniformLocation(program,"uModel");vpLoc=G.glGetUniformLocation(program,"uVP");colorLoc=G.glGetUniformLocation(program,"uColor");eyeLoc=G.glGetUniformLocation(program,"uEye");styleLoc=G.glGetUniformLocation(program,"uStyle");detailLoc=G.glGetUniformLocation(program,"uDetail");ballLoc=G.glGetUniformLocation(program,"uBall")
+        modelLoc=G.glGetUniformLocation(program,"uModel");vpLoc=G.glGetUniformLocation(program,"uVP");colorLoc=G.glGetUniformLocation(program,"uColor");eyeLoc=G.glGetUniformLocation(program,"uEye");styleLoc=G.glGetUniformLocation(program,"uStyle");detailLoc=G.glGetUniformLocation(program,"uDetail");ballLoc=G.glGetUniformLocation(program,"uBall");contactLoc=G.glGetUniformLocation(program,"uContact")
         // Six faces projected to a rounded box, with geometric bevel normals.
         val mesh=ArrayList<Float>()
         val coords=floatArrayOf(-0.5f,-0.445f,0.445f,0.5f)
@@ -73,6 +79,7 @@ class CubePainter:AutoCloseable{
     }
     fun draw(f:CubeFrame,w:Int,h:Int,look:StudioLook){
         check(program!=0)
+        if(f.trackW==0&&f.trackD==-1){drawCinema(f,w,h,look);return}
         if(f.trackW==0&&f.trackD==0){drawNested(f,w,h,look);return}
         val t=com.techwadh.engine.CubeTrack("",f.trackW,f.trackD);val cx=t.w/2f;val cz=t.d/2f
         val aspect=w.toFloat()/h.coerceAtLeast(1)
@@ -88,7 +95,7 @@ class CubePainter:AutoCloseable{
         Matrix.perspectiveM(projection,0,46f,aspect,0.1f,distance*4+30)
         Matrix.multiplyMM(vp,0,projection,0,view,0)
         G.glEnable(G.GL_DEPTH_TEST);G.glDepthMask(true);G.glClearDepthf(1f);G.glClear(G.GL_DEPTH_BUFFER_BIT)
-        G.glDisable(G.GL_CULL_FACE);G.glUseProgram(program);G.glBindVertexArray(vao)
+        G.glDisable(G.GL_CULL_FACE);G.glUseProgram(program);G.glUniform4f(contactLoc,0f,0f,1f,0f);G.glBindVertexArray(vao)
         G.glUniformMatrix4fv(vpLoc,1,false,vp,0);G.glUniform3f(eyeLoc,ex,ey,ez);G.glUniform1i(styleLoc,look.style);G.glUniform3f(ballLoc,f.x,f.y,f.z)
         val hue=floatArrayOf(0f,0f,0f);Color.colorToHSV(look.first,hue)
         val phase=(f.stage%997L).toFloat()*137.50776f
@@ -126,7 +133,7 @@ class CubePainter:AutoCloseable{
         Matrix.perspectiveM(projection,0,43f,aspect,0.06f*scale,200f*scale+80f)
         Matrix.multiplyMM(vp,0,projection,0,view,0)
         G.glEnable(G.GL_DEPTH_TEST);G.glDepthMask(true);G.glClearDepthf(1f);G.glClear(G.GL_DEPTH_BUFFER_BIT)
-        G.glDisable(G.GL_CULL_FACE);G.glUseProgram(program);G.glBindVertexArray(vao)
+        G.glDisable(G.GL_CULL_FACE);G.glUseProgram(program);G.glUniform4f(contactLoc,0f,0f,1f,0f);G.glBindVertexArray(vao)
         G.glUniformMatrix4fv(vpLoc,1,false,vp,0);G.glUniform3f(eyeLoc,ex,ey,ez);G.glUniform1i(styleLoc,look.style)
         // No floating platform edges: the outermost ring covers the full camera frustum.
         // Color is attached to a generation rather than the current stage.
@@ -146,6 +153,37 @@ class CubePainter:AutoCloseable{
         }
         G.glBindVertexArray(0);G.glDisable(G.GL_DEPTH_TEST)
     }
+    private fun drawCinema(f:CubeFrame,w:Int,h:Int,look:StudioLook){
+        val aspect=w.toDouble()/h.coerceAtLeast(1)
+        val camera=NestedCinema.camera(f,aspect);val eye=camera.eye;val target=camera.target
+        Matrix.setLookAtM(view,0,eye.x.toFloat(),eye.y.toFloat(),eye.z.toFloat(),target.x.toFloat(),target.y.toFloat(),target.z.toFloat(),0f,1f,0f)
+        val scale=if(f.phase=="Zoom")NestedCube.zoomScale(f.local) else 1f
+        Matrix.perspectiveM(projection,0,43f,aspect.toFloat(),0.06f*scale,200f)
+        Matrix.multiplyMM(vp,0,projection,0,view,0)
+        G.glEnable(G.GL_DEPTH_TEST);G.glDepthMask(true);G.glClearDepthf(1f);G.glClear(G.GL_DEPTH_BUFFER_BIT)
+        G.glDisable(G.GL_CULL_FACE);G.glUseProgram(program);G.glBindVertexArray(vao)
+        G.glUniformMatrix4fv(vpLoc,1,false,vp,0);G.glUniform3f(eyeLoc,eye.x.toFloat(),eye.y.toFloat(),eye.z.toFloat());G.glUniform1i(styleLoc,look.style)
+        G.glUniform3f(ballLoc,10000f,0f,10000f)
+        val active=if(f.phase=="Zoom")NestedCinema.next(f,f.local.toDouble()) else NestedCinema.active(f)
+        fun contact(){
+            val a=active.center
+            G.glUniform4f(contactLoc,a.x.toFloat(),a.z.toFloat(),active.size.toFloat(),if(f.phase=="Fitted")0f else 0.42f)
+        }
+        contact()
+        for(k in 4 downTo 1){
+            val size=3f.pow(k.toFloat())
+            shell(0f,-size/2f,0f,size,1f,0f,nestedColor(f.stage-k,f.variant,look),gridCount(f.variant),detailedBase=true)
+        }
+        if(f.phase!="Zoom")G.glUniform4f(contactLoc,0f,0f,1f,0f)
+        shell(f.x,f.y,f.z,1f,f.axisZ,f.degrees,nestedColor(f.stage,f.variant,look),gridCount(f.variant),f.axisX,true)
+        if(f.phase=="Zoom"){
+            G.glUniform4f(contactLoc,0f,0f,1f,0f)
+            val a=active.center
+            shell(a.x.toFloat(),a.y.toFloat(),a.z.toFloat(),active.size.toFloat(),active.axisZ,active.angle,nestedColor(f.stage+1,f.variant,look),gridCount(f.variant),active.axisX,true)
+        }
+        G.glUniform4f(contactLoc,0f,0f,1f,0f)
+        G.glBindVertexArray(0);G.glDisable(G.GL_DEPTH_TEST)
+    }
     private fun gridCount(variant:Int)=when(variant){0->3;1->4;2->2;3->3;else->5}
     private fun nestedColor(level:Long,variant:Int,look:StudioLook):Int{
         val a=FloatArray(3);val b=FloatArray(3);Color.colorToHSV(look.first,a);Color.colorToHSV(look.second,b)
@@ -157,11 +195,11 @@ class CubePainter:AutoCloseable{
     }
     /** A physical shell: solid lower base and eight top blocks, absent center.
      * Hole width and depth = size/3. The next shell fits without intersecting it. */
-    private fun shell(x:Float,y:Float,z:Float,size:Float,axisZ:Float,angle:Float,c:Int,detail:Int){
+    private fun shell(x:Float,y:Float,z:Float,size:Float,axisZ:Float,angle:Float,c:Int,detail:Int,axisX:Float=0f,detailedBase:Boolean=false){
         Matrix.setIdentityM(shellRoot,0);Matrix.translateM(shellRoot,0,x,y,z)
-        if(angle!=0f)Matrix.rotateM(shellRoot,0,angle,0f,0f,axisZ)
+        if(angle!=0f)Matrix.rotateM(shellRoot,0,angle,axisX,0f,axisZ)
         Matrix.scaleM(shellRoot,0,size,size,size)
-        G.glUniform1i(detailLoc,0)
+        G.glUniform1i(detailLoc,if(detailedBase)detail else 0)
         shellBox(0f,-1f/6f,0f,0.998f,2f/3f,0.998f,tint(c,Color.BLACK,0.18f))
         G.glUniform1i(detailLoc,detail)
         val q=1f/3f

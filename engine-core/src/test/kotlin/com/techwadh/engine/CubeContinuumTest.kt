@@ -13,10 +13,10 @@ class CubeContinuumTest {
             repeat(120*120){i->
                 a.step(i.toLong(),1.0/120);b.step(i.toLong(),1.0/120)
                 val f=a.snapshot();assertEquals(f,b.snapshot())
-                assertEquals(0,f.trackW);assertEquals(0,f.trackD);assertFalse(f.classic)
+                assertEquals(0,f.trackW);assertEquals(-1,f.trackD);assertFalse(f.classic)
                 assertTrue(f.fits>=fits&&f.rolls>=rolls&&f.stage>=stage);fits=f.fits;rolls=f.rolls;stage=f.stage
                 assertTrue(f.local in 0f..1f);seen.add(f.phase)
-                if(f.phase=="Fit"||f.phase=="Fitted"||f.phase=="Zoom"){assertEquals(0f,f.x,0f);assertEquals(0f,f.degrees,0f)}
+                if(f.phase=="Fit"||f.phase=="Fitted"||f.phase=="Zoom"){assertEquals(0f,f.x,0f);assertEquals(0f,f.z,0f);assertEquals(0f,f.degrees,0f)}
                 if(f.phase=="Fitted"||f.phase=="Zoom"){assertEquals(-0.5f,f.y,0f);assertEquals(f.stage+1,f.fits)}
                 if(f.phase=="Rolling"){val angle=f.degrees*PI/180;assertEquals(0.0,f.y-0.5*(abs(cos(angle))+abs(sin(angle))),0.00001)}
             }

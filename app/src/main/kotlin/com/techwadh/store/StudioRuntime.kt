@@ -12,11 +12,12 @@ object StudioRuntime {
     private var background=false
     private var labAudio=false
     private var sound:StudioSound?=null
+    private var stackEvents:LongArray?=null
     private var lastDepth=-1
     private var lastHits=-1L
     private var lastRolls=-1L;private var lastFits=-1L
-    private fun clearEvents(){sound?.silenceRail();sound?.silenceFractal();lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1}
-    private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum","helix-railway","marble-fountain","fractal-studio"->2;else->3}
+    private fun clearEvents(){stackEvents=null;sound?.silenceRail();sound?.silenceFractal();lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1}
+    private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum","helix-railway","marble-fountain","fractal-studio","stack-smash"->2;else->3}
     private var parameter=4
     data class State(val id:String,val playing:Boolean,val speed:Double,val parameter:Int)
     @Synchronized fun initialize(context:Context,id:String){
@@ -33,7 +34,10 @@ object StudioRuntime {
     @Synchronized fun variant(value:Int){session?.variant(value);clearEvents()}
     @Synchronized fun setLabAudio(value:Boolean){labAudio=value;updateAudio()}
     private fun updateAudio(){sound?.active=!labAudio&&!exporting&&(visible||background)}
-    @Synchronized fun play(value:Boolean){session?.playing=value;if(!value){sound?.silenceRail();sound?.silenceFractal()}}
+    @Synchronized fun stackInput(down:Boolean){session?.stackInput(down)}
+    @Synchronized fun stackAuto(value:Boolean){session?.stackAuto(value)}
+    @Synchronized fun stackAutomatic()=(session?.snapshot() as? StackFrame)?.automatic?:false
+    @Synchronized fun play(value:Boolean){session?.playing=value;if(!value){session?.stackInput(false);sound?.silenceRail();sound?.silenceFractal()}}
     @Synchronized fun speed(value:Double){session?.speed=value}
     @Synchronized fun parameter(value:Int){session?.parameter(value);parameter=value;clearEvents()}
     @Synchronized fun reset(){session?.reset();clearEvents()}
@@ -45,6 +49,7 @@ object StudioRuntime {
         val f=s.snapshot()
         if(shouldAdvance&&s.playing){
             when(f){
+                is StackFrame->{val old=stackEvents;if(old!=null){val cue=listOf(5,4,2,3,1,0).firstOrNull{f.events[it]>old[it]};if(cue!=null)sound?.stack(cue)};stackEvents=f.events}
                 is FractalFrame->{if(f.version>=3)sound?.fractal()}
                 is SquareFrame->{if(lastDepth>=0&&f.depth!=lastDepth)sound?.event(f.depth,false);lastDepth=f.depth}
                 is ParticleFrame->{if(lastHits>=0&&f.hits>lastHits)sound?.event((f.hits-lastHits).coerceAtMost(4).toInt(),true);lastHits=f.hits}

@@ -184,6 +184,8 @@ class MainActivity : Activity() {
         designSummary?.text=if(sceneId=="cube-continuum"&&variant!=5)
             variants()[variant]+" · "+ShapeDesign.materials[shapeDesign.material]+" · "+ShapeDesign.patterns[shapeDesign.pattern]+" · "+ShapeDesign.modes[shapeDesign.mode]
             else if(sceneId=="helix-railway")(RailWorlds.get(railWorld)?.name?.plus(" · ")?:"")+RailDesign.routes[railRoute]+" · "+RailDesign.cameras[railCamera]+" · "+RailDesign.engines[railEngine]+" · "+RailDesign.lengths[railLength]+" · "+RailDesign.stocks[railStock] else "Design · "+variants()[variant]
+        stackRow?.visibility=if(sceneId=="stack-smash")View.VISIBLE else View.GONE
+        stackMode?.text=if(sceneId=="stack-smash"&&StudioRuntime.stackAutomatic())"Auto run · ON" else "Manual · Hold to smash"
         shapeStudioRow?.visibility=if(sceneId=="cube-continuum")View.VISIBLE else View.GONE
         railStudioRow?.visibility=if(sceneId=="helix-railway")View.VISIBLE else View.GONE
         worldRow?.visibility=if(sceneId=="helix-railway")View.VISIBLE else View.GONE
@@ -262,13 +264,16 @@ class MainActivity : Activity() {
     }
     private var volume=90
     private val squareVariants=listOf("Classic grid","Diamond mosaic","Radial bloom","Row cascade","Twist lattice")
-    private val sceneIds=listOf("recursive-squares","multiplication-reactor","cube-continuum","helix-railway","fractal-studio")
-    private val sceneNames=listOf("Recursive Squares","Multiplication Reactor","Cube Continuum","Helix Railway","Infinite Fractal Studio")
-    private val sceneCategories=listOf("GEOMETRY / 09","PARTICLES / 07","3D / 16","RAILWAY / 08","MATHEMATICS / 17")
+    private val sceneIds=listOf("recursive-squares","multiplication-reactor","cube-continuum","helix-railway","fractal-studio","stack-smash")
+    private val sceneNames=listOf("Recursive Squares","Multiplication Reactor","Cube Continuum","Helix Railway","Infinite Fractal Studio","Stack Smash")
+    private val sceneCategories=listOf("GEOMETRY / 09","PARTICLES / 07","3D / 16","RAILWAY / 08","MATHEMATICS / 17","GAME / 18")
     private fun sceneIndex()=sceneIds.indexOf(sceneId).coerceAtLeast(0)
-    private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum","helix-railway","fractal-studio"->2;else->3}
+    private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum","helix-railway","fractal-studio","stack-smash"->2;else->3}
     private fun parameterMax()=if(sceneId=="multiplication-reactor")6 else 4
-    private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};"helix-railway"->com.techwadh.engine.HelixRailway.profiles.map{it.name};"fractal-studio"->com.techwadh.engine.FractalRoutes.names;else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
+    private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};"helix-railway"->com.techwadh.engine.HelixRailway.profiles.map{it.name};"fractal-studio"->com.techwadh.engine.FractalRoutes.names;"stack-smash"->com.techwadh.engine.StackDesign.names;else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
+    private var stackRow:LinearLayout?=null
+    private var stackMode:TextView?=null
+    private var stackTouch=false
     private lateinit var gestureSettings:FullscreenGestureSettings
     private var gestureLayers:TextLayers?=null
     private var gestureZone:GestureZone?=null
@@ -299,6 +304,7 @@ class MainActivity : Activity() {
         if(sceneId=="multiplication-reactor")return "Particle cap  ·  "+com.techwadh.engine.ReactorProfile.caps[p]
         if(sceneId=="cube-continuum")return "Fit hold · "+com.techwadh.engine.CubeContinuum.dwells[p]+" s"
         if(sceneId=="helix-railway")return "Train length · "+com.techwadh.engine.HelixRailway.wagonCounts[p]+" wagons + locomotive"
+        if(sceneId=="stack-smash")return "Tower length · "+com.techwadh.engine.StackDesign.lengths[p]+" starting layers"
         if(sceneId=="fractal-studio")return "Zoom rate · "+com.techwadh.engine.FractalRoutes.rates[p]+" decades/s"
         val n=com.techwadh.engine.RecursiveSquares.side(p)
         return "Max depth "+p+"  ·  "+java.text.NumberFormat.getIntegerInstance().format(n*n)+" tiles"
@@ -347,6 +353,11 @@ class MainActivity : Activity() {
         }
     }
     override fun dispatchTouchEvent(event:MotionEvent):Boolean{
+        if(stackTouch){if(event.actionMasked==MotionEvent.ACTION_UP||event.actionMasked==MotionEvent.ACTION_CANCEL){stackTouch=false;StudioRuntime.stackInput(false)};return true}
+        if(sceneId=="stack-smash"&&!pipMode&&!exportPaused&&event.actionMasked==MotionEvent.ACTION_DOWN&&gestureLayers?.hitTest(event.rawX,event.rawY)!=true){
+            val v=surface;val rect=android.graphics.Rect()
+            if(v!=null&&v.getGlobalVisibleRect(rect)&&rect.contains(event.rawX.toInt(),event.rawY.toInt())&&(!collapsed||event.rawY<rect.bottom-dp(64))){stackTouch=true;StudioRuntime.stackInput(true);return true}
+        }
         if(!collapsed||pipMode||!::gestureSettings.isInitialized){gestureZone=null;return super.dispatchTouchEvent(event)}
         if(event.actionMasked==MotionEvent.ACTION_DOWN){
             gestureZone=null;gestureCanceled=false;gestureApplied=false;gestureMoved=false
@@ -472,11 +483,11 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(sceneNames[sceneIndex()],21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B33",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B34",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(sceneCategories[sceneIndex()],10f,accent,true);info.addView(category);root.addView(info)
-        val library=label("CONCEPT LIBRARY  ·  5 available  ›",13f,accent,true).apply{gravity=Gravity.CENTER_VERTICAL;minHeight=dp(44);setPadding(dp(12),0,dp(12),0);background=rounded(panel,12);isClickable=true;isFocusable=true};root.addView(library)
+        val library=label("CONCEPT LIBRARY  ·  6 available  ›",13f,accent,true).apply{gravity=Gravity.CENTER_VERTICAL;minHeight=dp(44);setPadding(dp(12),0,dp(12),0);background=rounded(panel,12);isClickable=true;isFocusable=true};root.addView(library)
         val am=getSystemService(ActivityManager::class.java)
         gpu=label("Initializing GPU…",10f,muted).apply{maxLines=3}
         val preview=FrameLayout(this).apply{clipChildren=false;clipToPadding=false;background=rounded(0xff0a1020.toInt(),16,0xff31425c.toInt());setPadding(dp(1),dp(1),dp(1),dp(1))}
@@ -576,9 +587,12 @@ class MainActivity : Activity() {
         action(worlds,"Filament · Journey Lab"){if(!ExportJobs.status.active&&!preparingExport){StudioRuntime.play(false);playing=false;playButton.text="Play";StudioRuntime.setLabAudio(true);startActivity(Intent(this,FlagshipActivity::class.java))}}
         val railwayRow=row();railStudioRow=railwayRow
         action(railwayRow,"Railway Studio · Route / Camera / Train"){railSettings()}
+        val gameRow=row();stackRow=gameRow
+        stackMode=action(gameRow,"Manual · Hold to smash"){if(sceneId=="stack-smash"){val auto=!StudioRuntime.stackAutomatic();StudioRuntime.stackAuto(auto);stackMode?.text=if(auto)"Auto run · ON" else "Manual · Hold to smash"}}
+        action(gameRow,"Fullscreen play"){collapsed=true;updatePanel(true)}
         refreshDesign()
         library.setOnClickListener{
-            choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum","08 · Helix Railway","17 · Infinite Fractal Studio"),sceneIndex()){i->
+            choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum","08 · Helix Railway","17 · Infinite Fractal Studio","18 · Stack Smash"),sceneIndex()){i->
                 val id=sceneIds[i]
                 if(id!=sceneId){
                     sceneId=id;prefs.edit().putString("scene",id).apply()
@@ -587,7 +601,7 @@ class MainActivity : Activity() {
                     state.text="Loading scene…";playing=true;playButton.text="Pause"
                     val p=defaultParameter()
                     parameterBar?.max=parameterMax();parameterBar?.progress=p;parameterText?.text=parameterLabel(p)
-                    parameterBar?.contentDescription=when(i){0->"Maximum subdivision depth";1->"Particle limit";2->"Fit hold duration";3->"Train length";else->"Zoom rate"}
+                    parameterBar?.contentDescription=when(i){0->"Maximum subdivision depth";1->"Particle limit";2->"Fit hold duration";3->"Train length";4->"Zoom rate";else->"Tower length"}
                     speedBar?.progress=3;speedText?.text="Speed 1.0×"
                     loadDesign();val v=selectedVariant()
                     send{it.select(id);it.setVariant(v)}
@@ -713,6 +727,6 @@ class MainActivity : Activity() {
         applyLook(look)
     }
     override fun onStart(){super.onStart();activityStarted=true;if(ExportJobs.status.active)showFrozen() else resumePreview();monitor.removeCallbacks(refreshJobs);monitor.post(refreshJobs);backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}
-    override fun onStop(){activityStarted=false;cancelPreparation();monitor.removeCallbacks(refreshJobs);LiveCapture.stop();surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
+    override fun onStop(){stackTouch=false;StudioRuntime.stackInput(false);activityStarted=false;cancelPreparation();monitor.removeCallbacks(refreshJobs);LiveCapture.stop();surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
     override fun onDestroy(){cancelPreparation();monitor.removeCallbacks(refreshJobs);frozenView?.setImageDrawable(null);if(!ExportJobs.status.active)FrozenPreview.bitmap=null;super.onDestroy()}
 }

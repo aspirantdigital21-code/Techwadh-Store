@@ -9,6 +9,7 @@ import com.techwadh.engine.StudioSession
 import com.techwadh.engine.SquareFrame
 import com.techwadh.engine.FountainFrame
 import com.techwadh.engine.FractalFrame
+import com.techwadh.engine.StackFrame
 import com.techwadh.engine.CubeFrame
 import com.techwadh.engine.RailFrame
 import com.techwadh.engine.ParticleFrame
@@ -77,12 +78,13 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
             val result=runCatching{check(failure.isEmpty()){failure};FrozenPreview.render(checkNotNull(painter),frame,look,variant,request.w,request.h)}
             request.callback(result)
         }
-        val metric=when(frame){is SquareFrame->frame.depth;is ParticleFrame->frame.count;is CubeFrame->frame.rolls.toInt();is RailFrame->frame.joints.toInt();is FountainFrame->frame.impacts.toInt();is FractalFrame->(frame.depth*10).toInt();else->0}
+        val metric=when(frame){is SquareFrame->frame.depth;is ParticleFrame->frame.count;is CubeFrame->frame.rolls.toInt();is RailFrame->frame.joints.toInt();is FountainFrame->frame.impacts.toInt();is FractalFrame->(frame.depth*10).toInt();is StackFrame->frame.score;else->0}
         if(metric!=reportedDepth && now-lastReport>=100_000_000L || now-lastReport>=500_000_000L){
             lastReport=now;reportedDepth=metric
             val title=when(frame){
                 is SquareFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" tiles  ·  Level "+frame.depth
                 is ParticleFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" / "+frame.limit+" particles  ·  "+frame.hits+" hits"
+                is StackFrame->frame.label
                 is FractalFrame->frame.label
                 is FountainFrame->java.lang.String.format(java.util.Locale.US,"%.1f m drop · %d marbles · %d launches",frame.height,frame.count,if(frame.mechanical)frame.launches else frame.impacts)
                 is RailFrame->java.lang.String.format(java.util.Locale.US,"%d wagons · %.1f km/h · %d turns",frame.wagons,frame.velocity*3.6,frame.turns)

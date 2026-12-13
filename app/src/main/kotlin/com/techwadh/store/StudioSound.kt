@@ -14,6 +14,7 @@ import java.nio.ByteOrder
 import com.techwadh.engine.ConceptAudio
 import com.techwadh.engine.RailwayAudio
 import com.techwadh.engine.FractalAudio
+import com.techwadh.engine.StackAudio
 
 /** Original synthesized, event-driven SFX. No samples from reference clips. */
 class StudioSound(context:Context) {
@@ -23,6 +24,8 @@ class StudioSound(context:Context) {
     private val pool=SoundPool.Builder().setMaxStreams(1).setAudioAttributes(attrs).build()
     private val loaded=HashSet<Int>()
     private val ids=IntArray(3)
+    private val stackIds=IntArray(6)
+    private var stackLast=0L
     private var focus=false
     private var requested=false
     private var last=0L
@@ -57,6 +60,7 @@ class StudioSound(context:Context) {
         val score=File(context.cacheDir,"fractal-original-score-v1.wav")
         if(!score.exists())score.writeBytes(pcmWav(FractalAudio.loop,FractalAudio.RATE))
         fractalId=pool.load(score.absolutePath,1)
+        for(i in stackIds.indices){val cue=File(context.cacheDir,"stack-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(StackAudio.pcm(i),StackAudio.RATE));stackIds[i]=pool.load(cue.absolutePath,1)}
     }
     private fun stopFractal(){if(fractalStream!=0){pool.stop(fractalStream);fractalStream=0}}
     fun silenceFractal(){fractalWanted=false;handler.post{stopFractal()}}
@@ -107,6 +111,15 @@ class StudioSound(context:Context) {
         if(active&&enabled){
             if(!requested){focus=audio.requestAudioFocus(request)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;requested=focus}
         }else{if(requested)audio.abandonAudioFocusRequest(request);requested=false;focus=false;stopRail();stopFractal();pool.autoPause()}
+    }
+    fun stack(kind:Int){
+        if(!enabled||!active)return
+        handler.post{
+            val now=SystemClock.elapsedRealtime()
+            if(!enabled||!active||!focus||kind==1&&now-stackLast<30)return@post
+            val id=stackIds[kind]
+            if(id in loaded){stackLast=now;val g=volume.coerceIn(0f,1f);if(g>0f)pool.play(id,g,g,if(kind>=2)2 else 1,0,1f)}
+        }
     }
     fun event(index:Int,impact:Boolean,marble:Boolean=false){
         if(!enabled||!active)return

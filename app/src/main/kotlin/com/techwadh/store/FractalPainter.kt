@@ -7,7 +7,8 @@ import com.techwadh.engine.FractalFrame
 
 /** Full-screen quadratic perturbation renderer. No raster assets.
  * Reference orbit is constant per preset; only the relative view changes. */
-class FractalPainter:AutoCloseable {
+class FractalPainter(private val preview:Boolean=false):AutoCloseable {
+    private var cinematic:CinematicFractalPainter?=null
     private var program=0;private var vao=0;private var cached=-1
     private var uOrbit=-1;private var uPre=-1;private var uSize=-1;private var uSpan=-1
     private var uOffset=-1;private var uAspect=-1;private var uPhase=-1;private var uStyle=-1
@@ -29,6 +30,10 @@ class FractalPainter:AutoCloseable {
     }
     private fun color(loc:Int,c:Int)=G.glUniform3f(loc,Color.red(c)/255f,Color.green(c)/255f,Color.blue(c)/255f)
     fun draw(f:FractalFrame,width:Int,height:Int,look:StudioLook){
+        if(f.version==2){
+            val p=cinematic?:CinematicFractalPainter(preview).also{new->try{new.initialize();cinematic=new}catch(e:Exception){new.close();throw e}}
+            p.draw(f,width,height,look);return
+        }
         G.glDisable(G.GL_DEPTH_TEST);G.glDisable(G.GL_BLEND);G.glUseProgram(program);G.glBindVertexArray(vao)
         if(cached!=f.variant){
             val o=FractalDesign.orbit(f.variant)
@@ -41,6 +46,7 @@ class FractalPainter:AutoCloseable {
         G.glDrawArrays(G.GL_TRIANGLE_STRIP,0,4);G.glBindVertexArray(0)
     }
     override fun close(){
+        cinematic?.close();cinematic=null
         if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0)
         if(program!=0)G.glDeleteProgram(program);vao=0;program=0;cached=-1
     }

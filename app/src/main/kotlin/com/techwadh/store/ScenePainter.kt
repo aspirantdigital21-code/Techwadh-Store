@@ -13,7 +13,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** One GL-context-owned painter shared by preview and independent export. */
-class ScenePainter:AutoCloseable {
+class ScenePainter(private val preview:Boolean=false):AutoCloseable {
     private var cube:CubePainter?=null
     private var railway:RailwayPainter?=null
     private var fountain:FountainPainter?=null
@@ -86,7 +86,7 @@ class ScenePainter:AutoCloseable {
             G.glBindVertexArray(0)
         }
         if(frame is FractalFrame){
-            val p=fractal?:FractalPainter().also{new->try{new.initialize();fractal=new}catch(e:Exception){new.close();throw e}}
+            val p=fractal?:FractalPainter(preview).also{new->try{new.initialize();fractal=new}catch(e:Exception){new.close();throw e}}
             p.draw(frame,width,height,look)
         }
         if(frame is FountainFrame&&frame.mechanical){

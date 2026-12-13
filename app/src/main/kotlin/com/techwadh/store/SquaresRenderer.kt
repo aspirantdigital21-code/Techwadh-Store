@@ -49,7 +49,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
         gpu=(G.glGetString(G.GL_RENDERER)?:"Unknown GPU")+" | "+(G.glGetString(G.GL_VERSION)?:"")
         // Previous handles belong to the lost context: do not delete them in the new context.
         painter=null
-        val p=ScenePainter()
+        val p=ScenePainter(preview=true)
         try{p.initialize();painter=p}catch(e:Exception){p.close();failure="Renderer error: "+e.message}
     }
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {

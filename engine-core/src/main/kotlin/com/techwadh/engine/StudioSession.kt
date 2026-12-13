@@ -45,6 +45,7 @@ class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
     fun advanceLive(ns:Long){if(playing)clock.advanceLive(ns,::step)}
     fun advanceOffline(ticks:Int){if(playing)clock.advanceOffline(ticks,::step)}
     fun stackInput(down:Boolean){(active as? StackSmash)?.input(down)}
+    fun stackAutomatic()=(active as? StackSmash)?.isAutomatic?:false
     fun stackAuto(value:Boolean){(active as? StackSmash)?.auto(value)}
     fun snapshot():Any=checkNotNull(active).snapshot()
     override fun close(){active?.close();active=null;clock.reset()}

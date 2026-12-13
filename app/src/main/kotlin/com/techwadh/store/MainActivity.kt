@@ -41,7 +41,7 @@ class MainActivity : Activity() {
     private var prepareToken=0L
     private fun showFrozen(){
         frozenView?.apply{setImageBitmap(FrozenPreview.bitmap);visibility=if(FrozenPreview.bitmap!=null)View.VISIBLE else View.GONE}
-        surface?.onPause();surface?.visibility=View.INVISIBLE;StudioRuntime.setVisible(false);exportPaused=true
+        releaseStackTouch();surface?.onPause();surface?.visibility=View.INVISIBLE;StudioRuntime.setVisible(false);exportPaused=true
     }
     private fun resumePreview(){
         exportPaused=false;surface?.visibility=View.VISIBLE;StudioRuntime.setVisible(true);surface?.onResume();send{it.resumeClock()}
@@ -274,6 +274,14 @@ class MainActivity : Activity() {
     private var stackRow:LinearLayout?=null
     private var stackMode:TextView?=null
     private var stackTouch=false
+    private var stackPending=false
+    private val stackHold=Runnable{
+        if(stackPending&&!gestureCanceled&&!gestureMoved&&sceneId=="stack-smash"&&!StudioRuntime.stackAutomatic()&&!exportPaused){
+            stackPending=false;gestureZone=null;stackTouch=true;StudioRuntime.stackInput(true)
+        }
+    }
+    private fun cancelStackHold(){monitor.removeCallbacks(stackHold);stackPending=false}
+    private fun releaseStackTouch(){cancelStackHold();stackTouch=false;gestureZone=null;StudioRuntime.stackInput(false)}
     private lateinit var gestureSettings:FullscreenGestureSettings
     private var gestureLayers:TextLayers?=null
     private var gestureZone:GestureZone?=null
@@ -353,10 +361,15 @@ class MainActivity : Activity() {
         }
     }
     override fun dispatchTouchEvent(event:MotionEvent):Boolean{
-        if(stackTouch){if(event.actionMasked==MotionEvent.ACTION_UP||event.actionMasked==MotionEvent.ACTION_CANCEL){stackTouch=false;StudioRuntime.stackInput(false)};return true}
-        if(sceneId=="stack-smash"&&!pipMode&&!exportPaused&&event.actionMasked==MotionEvent.ACTION_DOWN&&gestureLayers?.hitTest(event.rawX,event.rawY)!=true){
+        if(stackTouch){
+            if(event.actionMasked==MotionEvent.ACTION_UP||event.actionMasked==MotionEvent.ACTION_CANCEL||event.actionMasked==MotionEvent.ACTION_POINTER_DOWN)releaseStackTouch()
+            return true
+        }
+        var manualStack=false
+        if(sceneId=="stack-smash"&&!pipMode&&!exportPaused&&event.actionMasked==MotionEvent.ACTION_DOWN&&gestureLayers?.hitTest(event.rawX,event.rawY)!=true&&!StudioRuntime.stackAutomatic()){
             val v=surface;val rect=android.graphics.Rect()
-            if(v!=null&&v.getGlobalVisibleRect(rect)&&rect.contains(event.rawX.toInt(),event.rawY.toInt())&&(!collapsed||event.rawY<rect.bottom-dp(64))){stackTouch=true;StudioRuntime.stackInput(true);return true}
+            manualStack=v!=null&&v.getGlobalVisibleRect(rect)&&rect.contains(event.rawX.toInt(),event.rawY.toInt())
+            if(manualStack&&!collapsed){stackTouch=true;StudioRuntime.stackInput(true);return true}
         }
         if(!collapsed||pipMode||!::gestureSettings.isInitialized){gestureZone=null;return super.dispatchTouchEvent(event)}
         if(event.actionMasked==MotionEvent.ACTION_DOWN){
@@ -365,17 +378,22 @@ class MainActivity : Activity() {
             val decor=window.decorView
             if(decor.width<=0||decor.height<=0)return super.dispatchTouchEvent(event)
             val zone=GesturePolicy.zone(event.x,event.y,decor.width.toFloat(),decor.height.toFloat(),dp(64).toFloat())
+            val action=gestureSettings.action(zone)
+            if(manualStack&&!com.techwadh.engine.StackTouchPolicy.reserveGesture(collapsed,gestureSettings.enabled,zone,action)){
+                stackTouch=true;StudioRuntime.stackInput(true);return true
+            }
             if(zone!=GestureZone.BOTTOM&&!gestureSettings.enabled)return super.dispatchTouchEvent(event)
-            gestureZone=zone;gestureAction=gestureSettings.action(zone)
+            gestureZone=zone;gestureAction=action
+            if(manualStack&&zone!=GestureZone.BOTTOM){stackPending=true;monitor.postDelayed(stackHold,com.techwadh.engine.StackTouchPolicy.HOLD_MS)}
             gestureX=event.x;gestureY=event.y;gestureTime=event.eventTime
             gestureStartValue=if(gestureAction==GestureAction.VOLUME)volume else speedBar?.progress?:3
             return true
         }
         val zone=gestureZone?:return super.dispatchTouchEvent(event)
         val dx=event.x-gestureX;val dy=event.y-gestureY
-        if(abs(dx)>dp(12)||abs(dy)>dp(12))gestureMoved=true
+        if(!com.techwadh.engine.StackTouchPolicy.canHold(dx,dy,dp(12).toFloat())){gestureMoved=true;cancelStackHold()}
         when(event.actionMasked){
-            MotionEvent.ACTION_POINTER_DOWN->{gestureCanceled=true;return true}
+            MotionEvent.ACTION_POINTER_DOWN->{gestureCanceled=true;cancelStackHold();return true}
             MotionEvent.ACTION_MOVE->{
                 if(!gestureCanceled&&(gestureAction==GestureAction.VOLUME||gestureAction==GestureAction.SPEED)){
                     GesturePolicy.signedTravel(zone,dx,dy,dp(24).toFloat())?.let{if(applyContinuous(it))gestureApplied=true}
@@ -383,8 +401,12 @@ class MainActivity : Activity() {
                 return true
             }
             MotionEvent.ACTION_UP->{
-                gestureZone=null
+                val pending=stackPending
+                cancelStackHold();gestureZone=null
                 if(gestureCanceled)return true
+                if(pending&&!gestureMoved&&sceneId=="stack-smash"&&!StudioRuntime.stackAutomatic()){
+                    StudioRuntime.stackInput(true);StudioRuntime.stackInput(false);return true
+                }
                 val travel=GesturePolicy.signedTravel(zone,dx,dy,dp(if(zone==GestureZone.BOTTOM)36 else 24).toFloat())
                 if(zone==GestureZone.BOTTOM){
                     if(travel!=null){collapsed=false;haptic(window.decorView);panelUpdate?.invoke(false)}
@@ -395,12 +417,12 @@ class MainActivity : Activity() {
                         if(gestureApplied)applyContinuous(travel) else stepGesture(gestureAction,if(travel>0)1 else -1)
                     }else stepGesture(gestureAction,if(travel>0)1 else -1)
                     if(changed||gestureApplied)haptic(window.decorView)
-                }else if(!gestureMoved&&gestureSettings.tapEnabled&&GesturePolicy.tap(dx,dy,event.eventTime-gestureTime,dp(12).toFloat())){
+                }else if((sceneId!="stack-smash"||StudioRuntime.stackAutomatic())&&!gestureMoved&&gestureSettings.tapEnabled&&GesturePolicy.tap(dx,dy,event.eventTime-gestureTime,dp(12).toFloat())){
                     togglePlayback();haptic(window.decorView)
                 }
                 return true
             }
-            MotionEvent.ACTION_CANCEL->{gestureZone=null;return true}
+            MotionEvent.ACTION_CANCEL->{cancelStackHold();gestureZone=null;return true}
             else->return true
         }
     }
@@ -486,7 +508,7 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(sceneNames[sceneIndex()],21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B36",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B37",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(sceneCategories[sceneIndex()],10f,accent,true);info.addView(category);root.addView(info)
@@ -732,6 +754,6 @@ class MainActivity : Activity() {
         applyLook(look)
     }
     override fun onStart(){super.onStart();activityStarted=true;if(ExportJobs.status.active)showFrozen() else resumePreview();monitor.removeCallbacks(refreshJobs);monitor.post(refreshJobs);backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}
-    override fun onStop(){stackTouch=false;StudioRuntime.stackInput(false);activityStarted=false;cancelPreparation();monitor.removeCallbacks(refreshJobs);LiveCapture.stop();surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
+    override fun onStop(){releaseStackTouch();activityStarted=false;cancelPreparation();monitor.removeCallbacks(refreshJobs);LiveCapture.stop();surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
     override fun onDestroy(){cancelPreparation();monitor.removeCallbacks(refreshJobs);frozenView?.setImageDrawable(null);if(!ExportJobs.status.active)FrozenPreview.bitmap=null;super.onDestroy()}
 }

@@ -7,44 +7,98 @@ import kotlin.math.*
 object StackRigid {
     private val X=RailVec(1.0,0.0,0.0);private val Y=RailVec(0.0,1.0,0.0);private val Z=RailVec(0.0,0.0,1.0)
     private const val INV_I=6.0
+    private class Shape(v:Int,s:Int){
+        val points=StackShape.vertices(v,s)
+        val radius=points.maxOf{it.norm()}
+        private fun unique(a:List<RailVec>):List<RailVec>{
+            val out=ArrayList<RailVec>()
+            for(n in a)if(out.none{abs(it.dot(n))>1-1e-10})out.add(n)
+            return out
+        }
+        val normals=unique(StackShape.faces.map{StackShape.normal(points,it)})
+        val edges=unique(StackShape.edges.map{(points[it[1]]-points[it[0]]).unit()})
+    }
+    private val shapes=Array(5){v->Array(StackShape.types(v)){s->Shape(v,s)}}
     data class Piece(var p:RailVec,var v:RailVec,var x:RailVec,var y:RailVec,var z:RailVec,var w:RailVec,
         val variant:Int,val sector:Int,val color:Float,val hazard:Boolean,var age:Double=0.0){
         fun rotate(q:RailVec)=x*q.x+y*q.y+z*q.z
-        val local=StackShape.vertices(variant,sector)
-        val radius=local.maxOf{it.norm()}
-        val normals=StackShape.faces.map{StackShape.normal(local,it)}
-        val edges=StackShape.edges.map{(local[it[1]]-local[it[0]]).unit()}
+        private val shape=shapes[variant][StackShape.type(variant,sector)]
+        val local=shape.points
+        val radius=shape.radius
+        val normals=shape.normals
+        val edges=shape.edges
+        // Rotated LOCAL coordinates: positional correction never invalidates these.
+        internal val points=DoubleArray(local.size*3)
+        internal val axes=DoubleArray(normals.size*3)
+        internal val directions=DoubleArray(edges.size*3)
+        internal var minX=0.0;internal var maxX=0.0
+        internal var minY=0.0;internal var maxY=0.0
+        internal var minZ=0.0;internal var maxZ=0.0
+        private fun transform(src:List<RailVec>,dst:DoubleArray){
+            var k=0
+            for(q in src){
+                dst[k++]=x.x*q.x+y.x*q.y+z.x*q.z
+                dst[k++]=x.y*q.x+y.y*q.y+z.y*q.z
+                dst[k++]=x.z*q.x+y.z*q.y+z.z*q.z
+            }
+        }
+        internal fun prepare(){
+            transform(local,points);transform(normals,axes);transform(edges,directions)
+            minX=points[0];maxX=minX;minY=points[1];maxY=minY;minZ=points[2];maxZ=minZ
+            for(i in 3 until points.size step 3){
+                minX=min(minX,points[i]);maxX=max(maxX,points[i])
+                minY=min(minY,points[i+1]);maxY=max(maxY,points[i+1])
+                minZ=min(minZ,points[i+2]);maxZ=max(maxZ,points[i+2])
+            }
+        }
     }
     fun create(v:Int,s:Int,a:Double,depth:Double,kick:Double,lift:Double,spin:Double,color:Float,hazard:Boolean):Piece{
         val x=RailVec(cos(a),0.0,sin(a));val z=RailVec(-sin(a),0.0,cos(a))
         return Piece(x*1.12+Y*(-depth),x*kick+Y*lift,x,Y,z,RailVec(spin*.41,spin*.65,spin),v,s,color,hazard)
     }
-    private data class Hull(val body:Piece,val points:List<RailVec>,val normals:List<RailVec>,val edges:List<RailVec>)
-    private fun hull(p:Piece)=Hull(p,p.local.map{p.p+p.rotate(it)},p.normals.map{p.rotate(it)},p.edges.map{p.rotate(it)})
     private data class Contact(val normal:RailVec,val penetration:Double,val point:RailVec)
-    private fun contact(a:Hull,b:Hull):Contact?{
-        var best=Double.POSITIVE_INFINITY;var normal=X
-        fun axis(raw:RailVec):Boolean{
-            val len=raw.norm();if(len<1e-7)return true
-            val n=raw*(1/len);var amin=Double.POSITIVE_INFINITY;var amax=Double.NEGATIVE_INFINITY
+    /** Reused once per physics step; no lists, hulls or vectors allocated per SAT axis. */
+    private class Sat {
+        var best=0.0;var nx=0.0;var ny=0.0;var nz=0.0
+        private var dx=0.0;private var dy=0.0;private var dz=0.0
+        private fun axis(a:Piece,b:Piece,x:Double,y:Double,z:Double):Boolean{
+            val sq=x*x+y*y+z*z
+            if(sq<1e-14)return true
+            val inv=1/sqrt(sq);val u=x*inv;val v=y*inv;val w=z*inv
+            var amin=Double.POSITIVE_INFINITY;var amax=Double.NEGATIVE_INFINITY
             var bmin=Double.POSITIVE_INFINITY;var bmax=Double.NEGATIVE_INFINITY
-            for(p in a.points){val q=p.dot(n);amin=min(amin,q);amax=max(amax,q)}
-            for(p in b.points){val q=p.dot(n);bmin=min(bmin,q);bmax=max(bmax,q)}
+            val ap=a.points;val bp=b.points
+            for(i in ap.indices step 3){val q=ap[i]*u+ap[i+1]*v+ap[i+2]*w;amin=min(amin,q);amax=max(amax,q)}
+            val offset=dx*u+dy*v+dz*w
+            for(i in bp.indices step 3){val q=bp[i]*u+bp[i+1]*v+bp[i+2]*w+offset;bmin=min(bmin,q);bmax=max(bmax,q)}
             val o1=amax-bmin;val o2=bmax-amin
             if(o1<=0||o2<=0)return false
             val overlap=min(o1,o2)
-            if(overlap<best){best=overlap;normal=if(o1<o2)n*(-1.0) else n}
+            if(overlap<best){best=overlap;val sign=if(o1<o2)-1.0 else 1.0;nx=u*sign;ny=v*sign;nz=w*sign}
             return true
         }
-        for(n in a.normals)if(!axis(n))return null
-        for(n in b.normals)if(!axis(n))return null
-        for(x in a.edges)for(y in b.edges)if(!axis(x.cross(y)))return null
-        fun support(points:List<RailVec>,n:RailVec):RailVec{
-            val d=points.maxOf{it.dot(n)};var sum=RailVec(0.0,0.0,0.0);var count=0
-            for(p in points)if(d-p.dot(n)<.018){sum=sum+p;count++}
-            return sum*(1.0/count)
+        private fun support(p:Piece,x:Double,y:Double,z:Double):RailVec{
+            val q=p.points;var d=Double.NEGATIVE_INFINITY
+            for(i in q.indices step 3)d=max(d,q[i]*x+q[i+1]*y+q[i+2]*z)
+            var sx=0.0;var sy=0.0;var sz=0.0;var count=0
+            for(i in q.indices step 3)if(d-(q[i]*x+q[i+1]*y+q[i+2]*z)<.018){sx+=q[i];sy+=q[i+1];sz+=q[i+2];count++}
+            return RailVec(p.p.x+sx/count,p.p.y+sy/count,p.p.z+sz/count)
         }
-        return Contact(normal,best,(support(a.points,normal*(-1.0))+support(b.points,normal))*.5)
+        fun contact(a:Piece,b:Piece):Contact?{
+            dx=b.p.x-a.p.x;dy=b.p.y-a.p.y;dz=b.p.z-a.p.z
+            val r=a.radius+b.radius
+            if(dx*dx+dy*dy+dz*dz>=r*r)return null
+            if(a.maxX<=b.minX+dx||a.minX>=b.maxX+dx||a.maxY<=b.minY+dy||a.minY>=b.maxY+dy||a.maxZ<=b.minZ+dz||a.minZ>=b.maxZ+dz)return null
+            best=Double.POSITIVE_INFINITY
+            for(i in a.axes.indices step 3)if(!axis(a,b,a.axes[i],a.axes[i+1],a.axes[i+2]))return null
+            for(i in b.axes.indices step 3)if(!axis(a,b,b.axes[i],b.axes[i+1],b.axes[i+2]))return null
+            for(i in a.directions.indices step 3)for(j in b.directions.indices step 3){
+                val x=a.directions[i];val y=a.directions[i+1];val z=a.directions[i+2]
+                val u=b.directions[j];val v=b.directions[j+1];val w=b.directions[j+2]
+                if(!axis(a,b,y*w-z*v,z*u-x*w,x*v-y*u))return null
+            }
+            return Contact(RailVec(nx,ny,nz),best,(support(a,-nx,-ny,-nz)+support(b,nx,ny,nz))*.5)
+        }
     }
     private fun clamp(v:RailVec,cap:Double):RailVec{val n=v.norm();return if(n>cap)v*(cap/n)else v}
     private fun impulse(a:Piece,b:Piece,c:Contact){
@@ -63,8 +117,8 @@ object StackRigid {
         a.w=clamp(a.w+ra.cross(f)*INV_I,24.0);b.w=clamp(b.w-rb.cross(f)*INV_I,24.0)
     }
     fun resolve(a:Piece,b:Piece):Boolean{
-        if((a.p-b.p).norm()>=a.radius+b.radius)return false
-        val c=contact(hull(a),hull(b))?:return false
+        a.prepare();b.prepare()
+        val c=Sat().contact(a,b)?:return false
         impulse(a,b,c);return true
     }
     fun advance(pieces:MutableList<Piece>,dt:Double,top:Double){
@@ -85,20 +139,23 @@ object StackRigid {
                 val n=RailVec(p.p.x/r,0.0,p.p.z/r);p.p=RailVec(n.x*.76,p.p.y,n.z*.76)
                 val vn=p.v.dot(n);if(vn<0)p.v=p.v-n*(1.35*vn)
             }
-            val low=p.local.minOf{p.rotate(it).y}
+            p.prepare()
+            val low=p.minY
             if(r<StackDesign.OUTER+.55&&old.y+low>=-top&&p.p.y+low< -top&&p.v.y<0){
                 p.p=RailVec(p.p.x,-top-low,p.p.z);p.v=RailVec(p.v.x*.83,-p.v.y*.34,p.v.z*.83);p.w=p.w*.82
             }
             if(p.age>1.25||r>8)pieces.removeAt(i)
         }
         val sorted=pieces.sortedBy{it.p.x}
+        val sat=Sat()
         for(i in sorted.indices){
             val a=sorted[i]
             for(j in i+1 until sorted.size){
                 val b=sorted[j]
                 if(b.p.x-a.p.x>2.4)break
                 if(abs(a.p.y-b.p.y)>a.radius+b.radius||abs(a.p.z-b.p.z)>a.radius+b.radius)continue
-                resolve(a,b)
+                val c=sat.contact(a,b)?:continue
+                impulse(a,b,c)
             }
         }
     }

@@ -36,7 +36,7 @@ object StudioRuntime {
     private fun updateAudio(){sound?.active=!labAudio&&!exporting&&(visible||background)}
     @Synchronized fun stackInput(down:Boolean){session?.stackInput(down)}
     @Synchronized fun stackAuto(value:Boolean){session?.stackAuto(value)}
-    @Synchronized fun stackAutomatic()=(session?.snapshot() as? StackFrame)?.automatic?:false
+    @Synchronized fun stackAutomatic()=session?.stackAutomatic()?:false
     @Synchronized fun play(value:Boolean){session?.playing=value;if(!value){session?.stackInput(false);sound?.silenceRail();sound?.silenceFractal()}}
     @Synchronized fun speed(value:Double){session?.speed=value}
     @Synchronized fun parameter(value:Int){session?.parameter(value);parameter=value;clearEvents()}

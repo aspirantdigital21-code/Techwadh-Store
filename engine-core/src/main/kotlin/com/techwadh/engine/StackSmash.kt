@@ -32,7 +32,7 @@ object StackDesign {
     fun unsafe(v:Int,index:Int,level:Int,theta:Double):Boolean{
         val local=PI/2-rotation(v,index,theta)
         val margin=asin(RADIUS/TRACK)*.75
-        return listOf(local-margin,local,local+margin).any{hazard(v,index,level,segment(it))}
+        return hazard(v,index,level,segment(local-margin))||hazard(v,index,level,segment(local))||hazard(v,index,level,segment(local+margin))
     }
     fun omega(v:Int,time:Double,level:Int):Double {
         val base=.95+(v*.10)+min(12,level-1)*.028
@@ -80,6 +80,7 @@ class StackSmash:Scene<StackFrame>{
         velocity=0.0;charge=0.0;power=0.0;status=0;held=false;smashing=false;time=0.0;lastBreak=-10.0
         bounceAge=9.0;finishTime=0.0;waveDepth=depth;pieces.clear()
     }
+    val isAutomatic get()=automatic
     fun auto(value:Boolean){automatic=value;held=false}
     fun input(down:Boolean){
         if(down&&!held&&!automatic&&status!=0){if(status==2){level++}else score=0;startLevel();return}
@@ -144,8 +145,10 @@ class StackSmash:Scene<StackFrame>{
         for((i,p) in pieces.withIndex()){
             val k=i*7;data[k]=p.p.x.toFloat();data[k+1]=(-p.p.y).toFloat();data[k+2]=p.p.z.toFloat()
             data[k+5]=p.color;data[k+6]=if(p.hazard)1f else 0f
-            var j=i*10;rigid[j++]=p.sector.toFloat()
-            for(a in listOf(p.x,p.y,p.z)){rigid[j++]=a.x.toFloat();rigid[j++]=a.y.toFloat();rigid[j++]=a.z.toFloat()}
+            val j=i*10;rigid[j]=p.sector.toFloat()
+            rigid[j+1]=p.x.x.toFloat();rigid[j+2]=p.x.y.toFloat();rigid[j+3]=p.x.z.toFloat()
+            rigid[j+4]=p.y.x.toFloat();rigid[j+5]=p.y.y.toFloat();rigid[j+6]=p.y.z.toFloat()
+            rigid[j+7]=p.z.x.toFloat();rigid[j+8]=p.z.y.toFloat();rigid[j+9]=p.z.z.toFloat()
         }
         return StackFrame(variant,parameter,level,total,cleared,score,angle,depth,camera,velocity,charge,power,status,automatic,smashing,time,bounceAge,data,events.copyOf(),waveDepth,rigid,2)
     }

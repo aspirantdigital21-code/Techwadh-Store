@@ -5,6 +5,7 @@ import android.opengl.GLES30 as G
 import android.opengl.Matrix
 import com.techwadh.engine.HelixRailway as H
 import com.techwadh.engine.RailFrame
+import com.techwadh.engine.RailScenery
 import com.techwadh.engine.RailPose
 import com.techwadh.engine.RailProfile
 import com.techwadh.engine.RailVec as V
@@ -50,6 +51,9 @@ class RailwayPainter:AutoCloseable {
     private var trainBoxes:Stream?=null;private var trainCylinders:Stream?=null
     private val boxes=Batch();private val wheels=Batch()
     private var builtVariant=-1
+    private var landscape:Mesh?=null;private var cliff:Mesh?=null
+    private var cliffTurn=Long.MIN_VALUE
+    private var terrainLoc=-1;private var shiftLoc=-1
     private var vpLoc=-1;private var eyeLoc=-1;private var fogLoc=-1;private var styleLoc=-1
     private val view=FloatArray(16);private val projection=FloatArray(16);private val vp=FloatArray(16)
     private val X=V(1.0,0.0,0.0);private val Y=V(0.0,1.0,0.0);private val Z=V(0.0,0.0,1.0)
@@ -67,9 +71,11 @@ class RailwayPainter:AutoCloseable {
             layout(location=0) in vec3 aPos;layout(location=1) in vec3 aNormal;
             layout(location=2) in vec4 m0;layout(location=3) in vec4 m1;
             layout(location=4) in vec4 m2;layout(location=5) in vec4 m3;
-            layout(location=6) in vec3 aColor;
+            layout(location=6) in vec3 aColor;layout(location=7) in vec3 aTerrainColor;
+            uniform int uTerrain;uniform float uShift;
             uniform mat4 uVP;out vec3 vNormal;out vec3 vWorld;out vec3 vColor;
             void main(){
+                if(uTerrain==1){vec4 p=vec4(aPos+vec3(0.0,uShift,0.0),1.0);vNormal=aNormal;vWorld=p.xyz;vColor=aTerrainColor;gl_Position=uVP*p;return;}
                 mat4 m=mat4(m0,m1,m2,m3);vec4 p=m*vec4(aPos,1.0);
                 vec3 s=vec3(dot(m0.xyz,m0.xyz),dot(m1.xyz,m1.xyz),dot(m2.xyz,m2.xyz));
                 vNormal=normalize(mat3(m)*(aNormal/max(s,vec3(0.000001))));
@@ -79,7 +85,7 @@ class RailwayPainter:AutoCloseable {
         val fs=try{shader(G.GL_FRAGMENT_SHADER,"""#version 300 es
             precision highp float;
             in vec3 vNormal;in vec3 vWorld;in vec3 vColor;
-            uniform vec3 uEye,uFog;uniform int uStyle;out vec4 frag;
+            uniform vec3 uEye,uFog;uniform int uStyle,uTerrain;out vec4 frag;
             void main(){
                 vec3 n=normalize(vNormal),v=normalize(uEye-vWorld);
                 vec3 sun=normalize(vec3(-0.55,0.88,0.38));
@@ -91,7 +97,8 @@ class RailwayPainter:AutoCloseable {
                 if(uStyle==1)c=vColor*(0.56+0.44*diffuse);
                 if(uStyle==3)c=mix(c,vColor,0.27)+vColor*rim*0.13;
                 if(uStyle==4)c=vColor*(0.30+0.58*diffuse)+vec3(rim*0.12);
-                float fog=smoothstep(35.0,115.0,length(uEye-vWorld));
+                if(uTerrain==1)c=vColor*(0.60+0.43*diffuse+0.10*fill);
+                float fog=uTerrain==1?smoothstep(45.0,160.0,length(uEye-vWorld)):smoothstep(48.0,135.0,length(uEye-vWorld));
                 frag=vec4(clamp(mix(c,uFog,fog*0.93),0.0,1.0),1.0);
             }
         """.trimIndent())}catch(e:Exception){G.glDeleteShader(vs);throw e}
@@ -99,6 +106,7 @@ class RailwayPainter:AutoCloseable {
         G.glDeleteShader(vs);G.glDeleteShader(fs)
         val n=IntArray(1);G.glGetProgramiv(program,G.GL_LINK_STATUS,n,0);check(n[0]!=0){G.glGetProgramInfoLog(program)}
         vpLoc=G.glGetUniformLocation(program,"uVP");eyeLoc=G.glGetUniformLocation(program,"uEye");fogLoc=G.glGetUniformLocation(program,"uFog");styleLoc=G.glGetUniformLocation(program,"uStyle")
+        terrainLoc=G.glGetUniformLocation(program,"uTerrain");shiftLoc=G.glGetUniformLocation(program,"uShift")
         box=mesh(false);cylinder=mesh(true)
         fun stream():Stream{G.glGenBuffers(1,n,0);check(n[0]!=0);return Stream(n[0])}
         trackBoxes=stream();trackCylinders=stream();trainBoxes=stream();trainCylinders=stream()
@@ -135,6 +143,26 @@ class RailwayPainter:AutoCloseable {
         }catch(e:Exception){if(a!=0)G.glDeleteVertexArrays(1,intArrayOf(a),0);if(b!=0)G.glDeleteBuffers(1,intArrayOf(b),0);throw e}
         finally{G.glBindVertexArray(0);G.glBindBuffer(G.GL_ARRAY_BUFFER,0)}
     }
+    private fun releaseMesh(m:Mesh?){if(m!=null){G.glDeleteVertexArrays(1,intArrayOf(m.vao),0);G.glDeleteBuffers(1,intArrayOf(m.vbo),0)}}
+    private fun terrainMesh(vertices:FloatArray):Mesh?{
+        if(vertices.isEmpty())return null
+        val data=ByteBuffer.allocateDirect(vertices.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        data.put(vertices).flip()
+        val n=IntArray(1);G.glGenVertexArrays(1,n,0);val vao=n[0];G.glGenBuffers(1,n,0);val vbo=n[0]
+        try{
+            check(vao!=0&&vbo!=0)
+            G.glBindVertexArray(vao);G.glBindBuffer(G.GL_ARRAY_BUFFER,vbo);G.glBufferData(G.GL_ARRAY_BUFFER,vertices.size*4,data,G.GL_STATIC_DRAW)
+            for((attribute,offset) in listOf(0 to 0,1 to 12,7 to 24)){G.glVertexAttribPointer(attribute,3,G.GL_FLOAT,false,36,offset);G.glEnableVertexAttribArray(attribute)}
+            return Mesh(vao,vbo,vertices.size/9)
+        }catch(e:Exception){releaseMesh(Mesh(vao,vbo,0));throw e}
+        finally{G.glBindVertexArray(0);G.glBindBuffer(G.GL_ARRAY_BUFFER,0)}
+    }
+    private fun drawTerrain(m:Mesh?,shift:Double){
+        if(m==null)return
+        G.glUniform1i(terrainLoc,1);G.glUniform1f(shiftLoc,shift.toFloat())
+        G.glBindVertexArray(m.vao);G.glDrawArrays(G.GL_TRIANGLES,0,m.count)
+        G.glUniform1i(terrainLoc,0)
+    }
     private fun block(batch:Batch,p:V,sx:Double,sy:Double,sz:Double,c:Int)=batch.add(p,X*sx,Y*sy,Z*sz,c)
     private fun beam(batch:Batch,a:V,b:V,width:Double,height:Double,c:Int,overlap:Double=0.0){
         val d=b-a;val pose=H.basis((a+b)*.5,d)
@@ -153,6 +181,7 @@ class RailwayPainter:AutoCloseable {
         for(turn in -7..7){
             val y=-turn*p.pitch
             val coreRadius=p.radius-2.20
+            if(!upgraded){
             block(wheels,V(0.0,y-p.pitch*.5,0.0),coreRadius*1.82,p.pitch+.03,coreRadius*1.82,dark)
             for(k in 0 until 4){
                 val band=y-p.pitch*(k+.5)/4
@@ -166,29 +195,32 @@ class RailwayPainter:AutoCloseable {
                 val x=cos(a)*radius;val z=sin(a)*radius
                 block(wheels,V(x,y-p.pitch*.5,z),.70+.21*sin(j*2.3),height,.76+.18*cos(j*1.9),mix(base,dark,.20+.15*sin(j*3.2)))
             }
-            if(upgraded){
-                val rock=mix(base,Color.BLACK,.22)
-                for(j in 0 until 24){
-                    val a=j*2*PI/24;val radial=V(cos(a),0.0,sin(a))
-                    val r=coreRadius*(.76+.10*sin(j*2.37+v))
-                    val h=p.pitch*(.35+.26*(1+sin(j*1.73+v)))
-                    val pos=radial*r+V(0.0,y-p.pitch*.5,0.0)
-                    block(wheels,pos,.9+.5*cos(j*1.43),h,1.0+.42*sin(j*1.9),rock)
-                    when(v){
-                        0,5,8,9->{
-                            val tree=radial*(coreRadius*.96)+V(0.0,y-p.pitch*.48,0.0)
-                            block(wheels,tree,.12,.7,.12,rgb(96,66,42))
-                            for(k in 0..2)block(wheels,tree+Y*(.24+k*.24),.72-k*.16,.27,.72-k*.16,if(v==9)rgb(212-k*25,120+k*15,42)else mix(base,rgb(21,91,44),.43))
-                            if(v==5&&j%6==0){val house=radial*(coreRadius*.65)+V(0.0,y-p.pitch*.21,0.0);block(boxes,house,.86,.64,.76,rgb(240,222,183));block(boxes,house+Y*.39,.99,.15,.89,rgb(151,57,47))}
-                            if(v==8&&j%8==0)block(boxes,radial*(coreRadius*.98)+V(0.0,y-p.pitch*.5,0.0),.30,p.pitch*.89,.30,rgb(103,193,223))
-                        }
-                        1,7->for(k in 0..2)block(wheels,pos+Y*(k*.38),1.1-k*.14,.32,1.1-k*.14,mix(base,rgb(239,179,107),k*.20))
-                        2->block(wheels,pos+Y*(h*.48),1.14,.21,1.05,rgb(235,246,250))
-                        3,4->{val b=radial*(coreRadius*.80)+V(0.0,y-p.pitch*.5,0.0);block(boxes,b,.62,h,.62,if(v==3)rgb(54,77,122)else rgb(115,138,155));for(k in 0..3)block(boxes,b+Y*((k-1.5)*h/4),.65,.06,.65,if(v==3)rgb(55,214,218)else rgb(226,201,130))}
-                        6->block(wheels,radial*(coreRadius*.90)+V(0.0,y-p.pitch*.75,0.0),1.05,.20,1.1,rgb(226,214,181))
+            }else{
+                // Open steel or stone supporting framework, with no shared solid tower.
+                // Natural rock is rendered by a separate non-cylindrical mesh.
+                if(v in listOf(3,4,6,9)){
+                    val support=if(v==9)rgb(164,151,130)else if(v==6)rgb(205,211,211)else rgb(76,92,113)
+                    for(j in 0 until 12){
+                        val a=j*2*PI/12;val radial=V(cos(a),0.0,sin(a))
+                        val r=p.radius-1.25
+                        val top=radial*r+V(0.0,y-.45,0.0)
+                        val bottom=top-Y*p.pitch
+                        block(boxes,(top+bottom)*.5,if(v==9).72 else .25,p.pitch,if(v==9).72 else .25,support)
+                        val nextA=(j+1)*2*PI/12
+                        val next=V(cos(nextA)*r,y-.45,sin(nextA)*r)
+                        beam(boxes,top,next,.28,.26,support)
+                        if(v==3||v==4)beam(boxes,bottom,next,.14,.14,if(v==3)rgb(57,162,189)else support)
                     }
                 }
-                if(v==6)block(wheels,V(0.0,y-p.pitch*.92,0.0),coreRadius*1.95,.12,coreRadius*1.95,rgb(45,141,178))
+                if(v==8){
+                    // Water ribbons descend down the exposed rock face, inside the rails.
+                    for(j in 0..2){
+                        val a=j*2*PI/3+.5;val radial=V(cos(a),0.0,sin(a))
+                        val r=coreRadius*.67
+                        val q=radial*r+V(0.0,y-p.pitch*.5,0.0)
+                        boxes.add(q,V(-sin(a),0.0,cos(a))*.55,Y*(p.pitch+.02),radial*.10,rgb(116,211,231))
+                    }
+                }
             }
             val n=96
             for(i in 0 until n){
@@ -211,7 +243,7 @@ class RailwayPainter:AutoCloseable {
                 }
                 if(i%12==0){
                     val radial=V(a.x,0.0,a.z).unit()
-                    val inside=radial*(coreRadius*.89)+V(0.0,a.y-.64,0.0)
+                    val inside=radial*(if(upgraded){if(v in listOf(3,4,6,9))p.radius-1.25 else coreRadius*.24}else coreRadius*.89)+V(0.0,a.y-.64,0.0)
                     val outside=a-Y*.64
                     beam(boxes,inside,outside,.38,.30,mix(bed,metal,.24))
                     // Vertical piers between stacked viaduct decks.
@@ -222,6 +254,8 @@ class RailwayPainter:AutoCloseable {
         }
         checkNotNull(trackBoxes).upload(boxes,G.GL_STATIC_DRAW)
         checkNotNull(trackCylinders).upload(wheels,G.GL_STATIC_DRAW)
+        releaseMesh(landscape);landscape=null;releaseMesh(cliff);cliff=null;cliffTurn=Long.MIN_VALUE
+        if(upgraded)landscape=terrainMesh(RailScenery.landscape(v,p))
         builtVariant=encoded
     }
     private fun rollingStock(f:RailFrame,look:StudioLook){
@@ -338,6 +372,7 @@ class RailwayPainter:AutoCloseable {
         check(program!=0)
         val terrainKey=if(frame.upgraded)100+frame.design.environment else frame.variant
         if(builtVariant!=terrainKey)infrastructure(terrainKey)
+        if(frame.upgraded&&cliffTurn!=frame.turns){releaseMesh(cliff);cliff=null;cliff=terrainMesh(RailScenery.core(frame.design.environment,frame.profile,frame.turns));cliffTurn=frame.turns}
         rollingStock(frame,look)
         val aspect=width.toDouble()/height.coerceAtLeast(1)
         val camera=H.camera(frame,aspect);val e=camera.eye;val t=camera.target
@@ -347,18 +382,19 @@ class RailwayPainter:AutoCloseable {
         G.glEnable(G.GL_DEPTH_TEST);G.glDepthMask(true);G.glClearDepthf(1f);G.glClear(G.GL_DEPTH_BUFFER_BIT)
         G.glDisable(G.GL_CULL_FACE);G.glUseProgram(program)
         G.glUniformMatrix4fv(vpLoc,1,false,vp,0);G.glUniform3f(eyeLoc,e.x.toFloat(),e.y.toFloat(),e.z.toFloat())
-        val sky=if(frame.upgraded&&look.background==StudioLook().background)when(frame.design.environment){0,5,9->rgb(158,195,219);1,7->rgb(233,188,139);2->rgb(190,221,235);3->rgb(21,32,67);4->rgb(162,177,199);6->rgb(116,196,220);else->rgb(151,207,183)}else look.background
-        if(frame.upgraded&&look.background==StudioLook().background){G.glClearColor(Color.red(sky)/255f,Color.green(sky)/255f,Color.blue(sky)/255f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}
+        val sky=if(frame.upgraded)when(frame.design.environment){0,5,9->rgb(158,195,219);1,7->rgb(233,188,139);2->rgb(190,221,235);3->rgb(21,32,67);4->rgb(162,177,199);6->rgb(116,196,220);else->rgb(151,207,183)}else look.background
+        if(frame.upgraded){G.glClearColor(Color.red(sky)/255f,Color.green(sky)/255f,Color.blue(sky)/255f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}
         G.glUniform3f(fogLoc,Color.red(sky)/255f,Color.green(sky)/255f,Color.blue(sky)/255f)
-        G.glUniform1i(styleLoc,look.style)
+        G.glUniform1i(styleLoc,look.style);G.glUniform1i(terrainLoc,0)
+        if(frame.upgraded){drawTerrain(landscape,t.y);drawTerrain(cliff,0.0)}
         draw(checkNotNull(cylinder),checkNotNull(trackCylinders));draw(checkNotNull(box),checkNotNull(trackBoxes))
         draw(checkNotNull(box),checkNotNull(trainBoxes));draw(checkNotNull(cylinder),checkNotNull(trainCylinders))
         G.glBindVertexArray(0);G.glBindBuffer(G.GL_ARRAY_BUFFER,0);G.glDisable(G.GL_DEPTH_TEST)
     }
     override fun close(){
-        for(m in listOfNotNull(box,cylinder)){G.glDeleteVertexArrays(1,intArrayOf(m.vao),0);G.glDeleteBuffers(1,intArrayOf(m.vbo),0)}
+        for(m in listOfNotNull(box,cylinder,landscape,cliff)){G.glDeleteVertexArrays(1,intArrayOf(m.vao),0);G.glDeleteBuffers(1,intArrayOf(m.vbo),0)}
         for(s in listOfNotNull(trackBoxes,trackCylinders,trainBoxes,trainCylinders))G.glDeleteBuffers(1,intArrayOf(s.id),0)
         if(program!=0)G.glDeleteProgram(program)
-        program=0;box=null;cylinder=null;trackBoxes=null;trackCylinders=null;trainBoxes=null;trainCylinders=null;builtVariant=-1
+        program=0;box=null;cylinder=null;landscape=null;cliff=null;cliffTurn=Long.MIN_VALUE;trackBoxes=null;trackCylinders=null;trainBoxes=null;trainCylinders=null;builtVariant=-1
     }
 }

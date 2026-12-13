@@ -80,7 +80,7 @@ class DominoLayout(val design:DominoDesign,val count:Int){
             // Numerical ideal thin rod pivot under gravity: theta''=3g sin(theta)/(2L).
             val fall=gravityTime(s,tiltLimit)
             val contact=gravityTime(s,theta)
-            val lag=if(design.mode==0) .072+ .038*sqrt(s/1.25) else contact*.72
+            val lag=if(design.mode==0) .072+ .038*sqrt(s/1.25) else contact
             starts[k]=t;falls[k]=if(design.mode==0) .32+.18*sqrt(s/1.25) else fall
             contactTimes[k]=t+if(design.mode==0)falls[k]*.58 else contact
             t+=lag
@@ -135,7 +135,7 @@ class DominoLayout(val design:DominoDesign,val count:Int){
         val center=RailVec(x,s*.34,z)
         val minX=pieces.minOf{it.x-it.size};val maxX=pieces.maxOf{it.x+it.size}
         val minZ=pieces.minOf{it.z-it.size};val maxZ=pieces.maxOf{it.z+it.size}
-        val span=max(maxX-minX,maxZ-minZ)
+        val span=hypot(maxX-minX,maxZ-minZ)
         val overview=RailVec((minX+maxX)*.5,.15,(minZ+maxZ)*.5)
         val phase=2*PI*local(seconds)/period
         if(design.camera==3)return DominoView(overview,overview+RailVec(sin(phase)*span*.72,span*.95,cos(phase)*span*.72),span*1.16)

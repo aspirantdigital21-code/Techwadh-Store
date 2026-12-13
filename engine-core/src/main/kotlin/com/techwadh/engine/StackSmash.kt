@@ -12,7 +12,9 @@ object StackDesign {
     const val OUTER=1.72
     const val MAX_DEBRIS=216
     const val POWER_TIME=2.5
-    const val CHARGE=18
+    const val CHARGE=18 // stable meter scale for existing recorded frames
+    const val CHARGE_PER_BREAK=.8
+    const val REBOUND_SPEED=5.0
     val lengths=listOf(60,100,160,240,360)
     val names=StackShape.names
     fun count(parameter:Int,level:Int)=min(480,lengths[parameter]+(level-1).coerceIn(0,20)*4)
@@ -98,7 +100,7 @@ class StackSmash:Scene<StackFrame>{
         }
         cleared++;score+=if(power>0)2 else 1;events[1]++;lastBreak=time
         if(power<=0){
-            charge+=1
+            charge+=StackDesign.CHARGE_PER_BREAK
             if(charge>=StackDesign.CHARGE){charge=0.0;power=StackDesign.POWER_TIME;waveDepth=depth;events[2]++}
         }
     }
@@ -134,7 +136,7 @@ class StackSmash:Scene<StackFrame>{
             else if(smashing){
                 if(power>0||safe){breakLayer();depth=min(next,cleared*StackDesign.SPACE-StackDesign.RADIUS-.0001);velocity=if(power>0)14.0 else 6.5}
                 else {status=1;velocity=0.0;events[4]++;smashing=false}
-            }else{velocity=-4.4;bounceAge=0.0;events[0]++}
+            }else{velocity=-StackDesign.REBOUND_SPEED;bounceAge=0.0;events[0]++}
         }else depth=next
         val target=cleared*StackDesign.SPACE
         camera+=(target-camera)*(1-exp(-dt*13))

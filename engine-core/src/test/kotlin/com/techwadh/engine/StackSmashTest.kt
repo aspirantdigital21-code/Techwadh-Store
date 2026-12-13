@@ -41,6 +41,28 @@ class StackSmashTest{
         assertTrue(fire);assertTrue("peak $peak",peak>=180);assertTrue(peak<=StackDesign.MAX_DEBRIS)
         println("Stack burst: peak $peak pieces, 2160 steps in "+(System.nanoTime()-start)/1e6+" ms on test host")
     }
+    @Test fun tallerBounceAndSlowerCharge(){
+        val manual=StackSmash();manual.reset(0)
+        val contact=-StackDesign.RADIUS
+        var height=0.0;var bounced=false
+        repeat(240){i->
+            manual.step(i.toLong(),1.0/120)
+            val f=manual.snapshot()
+            if(f.events[0]>0){bounced=true;height=maxOf(height,contact-f.depth)}
+        }
+        assertTrue(bounced);assertTrue("height $height",height in .64.. .72)
+        assertEquals(0,manual.snapshot().cleared)
+        val auto=StackSmash();auto.parameter=4;auto.reset(0);auto.auto(true)
+        var fired=false
+        for(i in 0 until 600){
+            auto.step(i.toLong(),1.0/120)
+            val f=auto.snapshot()
+            if(f.events[2]>0){assertEquals(23,f.cleared);fired=true;break}
+            assertTrue(f.charge<StackDesign.CHARGE)
+            if(f.cleared==18)assertEquals(14.4,f.charge,1e-7)
+        }
+        assertTrue(fired)
+    }
     @Test fun offlineAuto(){
         val s=StudioSession("stack-smash");s.configureExport(0,0,1.0);s.advanceOffline(120*20)
         val f=s.snapshot() as StackFrame;assertTrue(f.automatic);assertTrue(f.events[5]>0);s.close()

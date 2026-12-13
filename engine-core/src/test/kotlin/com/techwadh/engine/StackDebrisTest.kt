@@ -18,7 +18,7 @@ class StackDebrisTest{
     }
     @Test fun shaftAndTopRebound(){
         val a=body(.76,-2.0);val b=body(1.5,0.0);b.y=-.31;b.vy=4.0
-        val p=mutableListOf(a,b);StackDebris.advance(p,1.0/120,0.0)
+        StackDebris.advance(mutableListOf(a),1.0/120,0.0);StackDebris.advance(mutableListOf(b),1.0/120,0.0)
         assertTrue(a.x>=.78-1e-8&&a.vx>0)
         assertTrue(b.vy<0)
     }

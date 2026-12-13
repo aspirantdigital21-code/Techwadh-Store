@@ -46,6 +46,9 @@ class StackPainter:AutoCloseable{
     private var sector:Mesh?=null;private var sectorStream:Stream?=null
     private val sectors=Batch()
     private val hud=StackHud()
+    private val scenery=StackScenery()
+    private var waveMesh:Mesh?=null;private var waveStream:Stream?=null
+    private val waves=Batch()
     private var box:Mesh?=null;private var cylinder:Mesh?=null;private var sphere:Mesh?=null
     private var boxStream:Stream?=null;private var cylinderStream:Stream?=null;private var sphereStream:Stream?=null
     private val boxes=Batch();private val cylinders=Batch();private val spheres=Batch()
@@ -109,17 +112,24 @@ class StackPainter:AutoCloseable{
         val n=IntArray(1);G.glGetProgramiv(program,G.GL_LINK_STATUS,n,0);check(n[0]!=0){G.glGetProgramInfoLog(program)}
         vpLoc=G.glGetUniformLocation(program,"uVP");eyeLoc=G.glGetUniformLocation(program,"uEye");fogLoc=G.glGetUniformLocation(program,"uFog");styleLoc=G.glGetUniformLocation(program,"uStyle")
         terrainLoc=G.glGetUniformLocation(program,"uTerrain");shiftLoc=G.glGetUniformLocation(program,"uShift")
-        box=mesh(false);cylinder=mesh(true);sphere=mesh(true,true);sector=mesh(false,false,true)
+        box=mesh(false);cylinder=mesh(true);sphere=mesh(true,true);sector=mesh(false,false,true);waveMesh=mesh(false,false,false,true)
         glassLoc=G.glGetUniformLocation(program,"uGlass");atmosphereLoc=G.glGetUniformLocation(program,"uAtmosphere")
         fun stream():Stream{G.glGenBuffers(1,n,0);check(n[0]!=0);return Stream(n[0])}
-        boxStream=stream();cylinderStream=stream();sphereStream=stream();sectorStream=stream();hud.initialize()
+        boxStream=stream();cylinderStream=stream();sphereStream=stream();sectorStream=stream();waveStream=stream();hud.initialize();scenery.initialize()
     }
 
-    private fun mesh(round:Boolean,spherical:Boolean=false,wedge:Boolean=false):Mesh{
+    private fun mesh(round:Boolean,spherical:Boolean=false,wedge:Boolean=false,torus:Boolean=false):Mesh{
         val vertices=ArrayList<Float>()
         fun tri(a:V,b:V,c:V,n:V){for(p in listOf(a,b,c)){vertices.add(p.x.toFloat());vertices.add(p.y.toFloat());vertices.add(p.z.toFloat());vertices.add(n.x.toFloat());vertices.add(n.y.toFloat());vertices.add(n.z.toFloat())}}
         fun quad(a:V,b:V,c:V,d:V,n:V){tri(a,b,c,n);tri(a,c,d,n)}
-        if(wedge){
+        if(torus){
+            fun p(a:Double,b:Double)=V((1+.036*cos(b))*cos(a),.036*sin(b),(1+.036*cos(b))*sin(a))
+            for(i in 0 until 48)for(j in 0 until 8){
+                val a=i*2*PI/48;val b=(i+1)*2*PI/48;val c=j*2*PI/8;val d=(j+1)*2*PI/8
+                val m=(a+b)/2;val n=(c+d)/2
+                quad(p(a,c),p(b,c),p(b,d),p(a,d),V(cos(m)*cos(n),sin(n),sin(m)*cos(n)))
+            }
+        }else if(wedge){
             // Closed annular-sector solid; local origin at center of fragment.
             val half=PI/D.SEGMENTS-.008
             fun pt(r:Double,a:Double,y:Double)=V(r*cos(a)-1.12,y,r*sin(a))
@@ -187,7 +197,8 @@ class StackPainter:AutoCloseable{
         sectors.add(p,x*cos(tilt)+Y*sin(tilt),Y*cos(tilt)-x*sin(tilt),z,c)
     }
     fun draw(f:StackFrame,width:Int,height:Int,look:StudioLook){
-        boxes.clear();cylinders.clear();spheres.clear();sectors.clear()
+        scenery.draw(f,width,height,look.backdrop)
+        boxes.clear();cylinders.clear();spheres.clear();sectors.clear();waves.clear()
         val origin=f.camera;val last=min(f.total,f.cleared+58)
         val shaftTop=origin-2.8;val shaftBottom=min(f.total*D.SPACE+1.0,origin+19)
         val hazard=rgb(28,34,45);val shaft=rgb(220,231,239)
@@ -246,6 +257,21 @@ class StackPainter:AutoCloseable{
             val a=i*2*PI/12;val t=min(.55,f.time)
             sphere(V(cos(a)*.23,by+.06*sin(a),D.TRACK+sin(a)*.23),.055,ballColor)
         }
+        val waveAge=D.POWER_TIME-f.power
+        if(f.power>0&&waveAge in 0.0..0.48){
+            val u=(waveAge/.48).coerceIn(0.0,1.0)
+            val radius=.30+3.05*(1-(1-u)*(1-u))
+            val center=V(0.0,origin-f.waveDepth,D.TRACK)
+            val col=mix(rgb(255,237,167),rgb(255,92,17),u)
+            waves.add(center,X*radius,Y*(radius*(1-u*.72)),Z*radius,col)
+            val r=radius*.70
+            waves.add(center,X*r,Z*(r*(1-u*.72)),Y*r,col)
+            for(i in 0 until 16){
+                val a=i*2*PI/16
+                sphere(center+V(cos(a)*radius,.10*sin(a*3),sin(a)*radius),.06*(1-u*.85),col)
+            }
+        }
+        checkNotNull(waveStream).upload(waves,G.GL_STREAM_DRAW)
         checkNotNull(boxStream).upload(boxes,G.GL_STREAM_DRAW);checkNotNull(cylinderStream).upload(cylinders,G.GL_STREAM_DRAW)
         checkNotNull(sphereStream).upload(spheres,G.GL_STREAM_DRAW);checkNotNull(sectorStream).upload(sectors,G.GL_STREAM_DRAW)
         val aspect=width.toDouble().coerceAtLeast(1.0)/height.coerceAtLeast(1)
@@ -261,14 +287,20 @@ class StackPainter:AutoCloseable{
         G.glUniform1i(styleLoc,look.style);G.glUniform1i(terrainLoc,0);G.glUniform1i(glassLoc,0);G.glUniform1i(atmosphereLoc,0)
         draw(checkNotNull(box),checkNotNull(boxStream));draw(checkNotNull(cylinder),checkNotNull(cylinderStream))
         draw(checkNotNull(sector),checkNotNull(sectorStream));G.glUniform1i(styleLoc,2);draw(checkNotNull(sphere),checkNotNull(sphereStream))
+        if(waves.count>0){
+            G.glEnable(G.GL_BLEND);G.glBlendFunc(G.GL_SRC_ALPHA,G.GL_ONE_MINUS_SRC_ALPHA)
+            G.glDepthMask(false);G.glUniform1i(glassLoc,1)
+            draw(checkNotNull(waveMesh),checkNotNull(waveStream))
+            G.glUniform1i(glassLoc,0);G.glDepthMask(true);G.glDisable(G.GL_BLEND)
+        }
         G.glBindVertexArray(0);G.glBindBuffer(G.GL_ARRAY_BUFFER,0);G.glDisable(G.GL_DEPTH_TEST)
         hud.draw(f,width,height)
     }
     override fun close(){
-        hud.close()
-        for(m in listOfNotNull(box,cylinder,sphere,sector)){G.glDeleteVertexArrays(1,intArrayOf(m.vao),0);G.glDeleteBuffers(1,intArrayOf(m.vbo),0)}
-        for(s in listOfNotNull(boxStream,cylinderStream,sphereStream,sectorStream))G.glDeleteBuffers(1,intArrayOf(s.id),0)
+        hud.close();scenery.close()
+        for(m in listOfNotNull(box,cylinder,sphere,sector,waveMesh)){G.glDeleteVertexArrays(1,intArrayOf(m.vao),0);G.glDeleteBuffers(1,intArrayOf(m.vbo),0)}
+        for(s in listOfNotNull(boxStream,cylinderStream,sphereStream,sectorStream,waveStream))G.glDeleteBuffers(1,intArrayOf(s.id),0)
         if(program!=0)G.glDeleteProgram(program)
-        program=0;box=null;cylinder=null;sphere=null;sector=null;boxStream=null;cylinderStream=null;sphereStream=null;sectorStream=null
+        program=0;box=null;cylinder=null;sphere=null;sector=null;boxStream=null;cylinderStream=null;sphereStream=null;sectorStream=null;waveMesh=null;waveStream=null
     }
 }

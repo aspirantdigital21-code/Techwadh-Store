@@ -1,0 +1,141 @@
+package com.techwadh.store
+import android.opengl.GLES30 as G
+import com.techwadh.engine.StackFrame
+
+/** Original procedural landscape, behind the depth-tested game. No network,
+ * photos or reference assets. Independent palette from tower materials. */
+class StackScenery:AutoCloseable{
+    private var program=0;private var vao=0
+    private var aspect=-1;private var time=-1;private var height=-1;private var theme=-1
+    private fun shader(kind:Int,src:String):Int{
+        val s=G.glCreateShader(kind);G.glShaderSource(s,src);G.glCompileShader(s)
+        val n=IntArray(1);G.glGetShaderiv(s,G.GL_COMPILE_STATUS,n,0)
+        if(n[0]==0){val log=G.glGetShaderInfoLog(s);G.glDeleteShader(s);error(log)};return s
+    }
+    fun initialize(){
+        val v=shader(G.GL_VERTEX_SHADER,VERTEX)
+        val f=try{shader(G.GL_FRAGMENT_SHADER,FRAGMENT)}catch(e:Exception){G.glDeleteShader(v);throw e}
+        program=G.glCreateProgram();G.glAttachShader(program,v);G.glAttachShader(program,f);G.glLinkProgram(program);G.glDeleteShader(v);G.glDeleteShader(f)
+        val n=IntArray(1);G.glGetProgramiv(program,G.GL_LINK_STATUS,n,0);check(n[0]!=0){G.glGetProgramInfoLog(program)}
+        G.glGenVertexArrays(1,n,0);vao=n[0];check(vao!=0)
+        aspect=G.glGetUniformLocation(program,"uAspect");time=G.glGetUniformLocation(program,"uTime")
+        height=G.glGetUniformLocation(program,"uHeight");theme=G.glGetUniformLocation(program,"uTheme")
+    }
+    fun draw(f:StackFrame,w:Int,h:Int,mode:Int){
+        if(mode==0)return
+        G.glDisable(G.GL_DEPTH_TEST);G.glDisable(G.GL_BLEND);G.glUseProgram(program);G.glBindVertexArray(vao)
+        G.glUniform1f(aspect,w.toFloat()/h.coerceAtLeast(1));G.glUniform1f(time,(f.time%1000).toFloat())
+        G.glUniform1f(height,(f.camera/(f.total*.29)).toFloat().coerceIn(0f,1f))
+        G.glUniform1i(theme,mode);G.glDrawArrays(G.GL_TRIANGLE_STRIP,0,4);G.glBindVertexArray(0)
+    }
+    override fun close(){if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0);if(program!=0)G.glDeleteProgram(program);vao=0;program=0}
+    companion object{
+        val names=listOf("Solid studio","Alpine valley","Sunset canyon","Moonlit highlands")
+        private val VERTEX="""
+            #version 300 es
+            precision highp float;
+            precision highp int;
+            out vec2 vUv;
+            void main(){vUv=vec2(float(gl_VertexID&1),float((gl_VertexID>>1)&1));gl_Position=vec4(vUv*2.0-1.0,0.0,1.0);}
+        """.trimIndent()
+        private val FRAGMENT="""
+            #version 300 es
+            precision highp float;
+            precision highp int;
+            in vec2 vUv;
+            uniform float uAspect,uTime,uHeight;
+            uniform int uTheme;
+            out vec4 frag;
+            float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+            float noise(vec2 p){
+                vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
+                return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.0),f.x),f.y);
+            }
+            float fbm(vec2 p){float v=0.0,a=.5;for(int i=0;i<5;i++){v+=a*noise(p);p=mat2(1.7,1.1,-1.1,1.7)*p+7.2;a*=.5;}return v;}
+            float ridge(float x,float seed,float sharp){
+                float a=0.0,w=.54;
+                for(int i=0;i<5;i++){
+                    float n=noise(vec2(x,seed));
+                    a+=w*pow(1.0-abs(2.0*n-1.0),sharp);x=x*2.08+4.3;seed+=2.6;w*=.47;
+                }
+                return a;
+            }
+            float rect(vec2 p,vec2 a,vec2 b){return step(a.x,p.x)*step(p.x,b.x)*step(a.y,p.y)*step(p.y,b.y);}
+            float pine(vec2 p,float size){
+                float h=p.y/size;float x=abs(p.x)/size;
+                float crown=0.0;
+                for(int k=0;k<3;k++){float t=h-float(k)*.19;crown=max(crown,step(0.0,t)*step(t,.55)*step(x,.24*(1.0-t/.55)));}
+                return max(crown,step(x,.035)*step(0.0,h)*step(h,.40));
+            }
+            void main(){
+                vec2 p=vUv;float x=(p.x-.5)*uAspect;
+                float y=p.y+.035*uHeight;
+                vec3 zen=vec3(.14,.40,.67),horizon=vec3(.79,.88,.92),farC=vec3(.39,.53,.65),nearC=vec3(.10,.24,.25);
+                vec3 rock=vec3(.30,.40,.43),snow=vec3(.91,.95,.97);
+                if(uTheme==2){zen=vec3(.25,.22,.44);horizon=vec3(1.0,.67,.39);farC=vec3(.59,.33,.36);nearC=vec3(.26,.12,.15);rock=vec3(.64,.31,.17);snow=vec3(.97,.63,.39);}
+                if(uTheme==3){zen=vec3(.025,.045,.14);horizon=vec3(.25,.36,.49);farC=vec3(.22,.30,.42);nearC=vec3(.045,.10,.15);rock=vec3(.13,.20,.28);snow=vec3(.60,.71,.83);}
+                vec3 c=mix(horizon,zen,smoothstep(.32,1.06,y));
+                vec2 sun=vec2(x+.20,y-.82);float d=length(sun);
+                c+=vec3(1.0,.78,.48)*.18*exp(-d*6.0);
+                c=mix(c,uTheme==3?vec3(.92,.95,1.0):vec3(1.0,.91,.70),1.0-smoothstep(.055,.058,d));
+                if(uTheme==3){
+                    vec2 st=vec2(x,y)*145.0;float star=step(.993,hash(floor(st)))*(1.0-smoothstep(.03,.20,length(fract(st)-.5)));
+                    c+=star*smoothstep(.55,.85,y)*.8;
+                    float ribbon=.75+.11*sin(x*5.0+uTime*.06)+.035*sin(x*13.0);
+                    c+=vec3(.09,.40,.29)*exp(-abs(y-ribbon)*31.0)*(.5+.5*sin(x*22.0));
+                }else{
+                    float cloud=fbm(vec2(x*5.0+uTime*.009,y*19.0));
+                    c=mix(c,mix(horizon,vec3(1.0),.7),smoothstep(.47,.69,cloud)*smoothstep(.50,.67,y)*(1.0-smoothstep(.90,1.0,y))*.76);
+                }
+                for(int layer=0;layer<4;layer++){
+                    float l=float(layer);
+                    float xx=x*(2.4+l*.85)+l*11.0;
+                    float peak=.52-l*.082+ridge(xx,5.0+l*8.0,1.25+l*.20)*(.31+l*.025);
+                    float silhouette=1.0-smoothstep(peak-.002,peak+.002,y);
+                    float detail=fbm(vec2(xx*8.0,y*41.0));
+                    float slope=ridge(xx+.004,5.0+l*8.0,1.25+l*.20)-ridge(xx-.004,5.0+l*8.0,1.25+l*.20);
+                    float snowline=peak-(.072+.045*noise(vec2(xx*12.0,y*25.0)));
+                    float ice=smoothstep(snowline-.012,snowline+.017,y);
+                    vec3 base=mix(farC,rock,l/3.0);
+                    base=mix(base,snow,ice*(uTheme==2?.23:.90)*(1.0-l*.15));
+                    base*=.80+.28*detail+clamp(slope*6.0,-.13,.13);
+                    base=mix(base,horizon,.34*(1.0-l/4.0));
+                    c=mix(c,base,silhouette);
+                }
+                // Distant stone citadel and terraces on the left ridge.
+                if(uTheme!=2){
+                    vec2 q=vec2(x+.245,y-.365);
+                    float castle=rect(q,vec2(-.085,0.0),vec2(.079,.064));
+                    castle=max(castle,rect(q,vec2(-.072,0.0),vec2(-.039,.11)));
+                    castle=max(castle,rect(q,vec2(.037,0.0),vec2(.066,.093)));
+                    castle=max(castle,rect(q,vec2(-.017,.025),vec2(.019,.133)));
+                    float roof=step(abs(q.x+.055),max(0.0,.022-(q.y-.11)*.65))*step(.11,q.y)*step(q.y,.145);
+                    roof=max(roof,step(abs(q.x),max(0.0,.026-(q.y-.133)*.65))*step(.133,q.y)*step(q.y,.173));
+                    vec3 stone=mix(vec3(.43,.46,.47),horizon,.22);
+                    float masonry=noise(q*vec2(160.0,290.0));
+                    c=mix(c,stone*(.86+.25*masonry),castle);
+                    c=mix(c,nearC,roof);
+                    float window=step(abs(fract((q.x+.08)*42.0)-.5),.12)*step(abs(fract(q.y*36.0)-.5),.22);
+                    c=mix(c,uTheme==3?vec3(.84,.65,.26):nearC,window*castle*.88);
+                }
+                for(int layer=0;layer<3;layer++){
+                    float l=float(layer);
+                    float ground=.18-l*.065+.12*ridge(x*(4.0+l*1.5)+l*5.0,64.0+l,1.4);
+                    vec3 vegetation=mix(nearC,rock,.25*(1.0-l/3.0));
+                    vegetation*=.9+.22*fbm(vec2(x*25.0,y*65.0));
+                    float land=1.0-smoothstep(ground-.002,ground+.003,y);
+                    if(uTheme!=2){
+                        float cell=(x+l*.025)*(38.0+l*14.0);
+                        float k=floor(cell);
+                        float tree=pine(vec2((fract(cell)-.5)/(38.0+l*14.0),y-ground+.013),.045+hash(vec2(k,l))*.055);
+                        land=max(land,tree);
+                    }
+                    c=mix(c,vegetation,land);
+                }
+                c=mix(c,nearC,.16*(1.0-smoothstep(0.0,.24,y)));
+                float vignette=1.0-.15*dot(vUv-.5,vUv-.5);
+                frag=vec4(clamp(c*vignette,0.0,1.0),1.0);
+            }
+        """.trimIndent()
+    }
+}

@@ -8,6 +8,7 @@ object StackDebris {
     const val ARM=.28
     const val BOUND=RADIUS+ARM
     private const val INERTIA=.18
+    private val offsets=doubleArrayOf(-ARM,ARM)
     data class Piece(var x:Double,var y:Double,var z:Double,var vx:Double,var vy:Double,var vz:Double,
         var yaw:Double,var tilt:Double,var spin:Double,val color:Float,val hazard:Boolean,var age:Double=0.0)
     private fun ax(p:Piece)=cos(p.yaw)*cos(p.tilt)
@@ -18,7 +19,7 @@ object StackDebris {
         val ax=ax(a);val ay=ay(a);val az=az(a)
         val bx=ax(b);val by=ay(b);val bz=az(b)
         var hit=false
-        for(sa in listOf(-ARM,ARM))for(sb in listOf(-ARM,ARM)){
+        for(sa in offsets)for(sb in offsets){
             val rx=a.x+ax*sa-b.x-bx*sb
             val ry=a.y+ay*sa-b.y-by*sb
             val rz=a.z+az*sa-b.z-bz*sb

@@ -439,7 +439,7 @@ class MainActivity : Activity() {
         look=value
         getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("bg",look.background).putInt("a",look.first).putInt("b",look.second).putInt("style",look.style).putInt("backdrop",look.backdrop).apply()
         send { it.setLook(value) }
-        if(::lookSummary.isInitialized)lookSummary.text=StudioLook.styles[look.style]+"  ·  "+StudioLook.backdrops[look.backdrop]
+        if(::lookSummary.isInitialized)lookSummary.text=StudioLook.styles[look.style]+"  ·  "+(if(sceneId=="stack-smash")StackScenery.names else StudioLook.backdrops)[look.backdrop]
     }
     private fun choose(title:String,items:List<String>,selected:Int,action:(Int)->Unit) {
         AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(items.toTypedArray(),selected){d,i->action(i);d.dismiss()}.setNegativeButton("Cancel",null).show()
@@ -614,7 +614,7 @@ class MainActivity : Activity() {
         val r1=row()
         action(r1,"Style"){choose("Scene material",StudioLook.styles,look.style){applyLook(look.copy(style=it))}}
         action(r1,"Background"){choose("Background preset",StudioLook.backgrounds.map{it.first},-1){applyLook(look.copy(background=StudioLook.backgrounds[it].second))}}
-        action(r1,"Backdrop"){choose("Background style",StudioLook.backdrops,look.backdrop){applyLook(look.copy(backdrop=it))}}
+        action(r1,"Backdrop"){choose(if(sceneId=="stack-smash")"Scenic environment" else "Background style",if(sceneId=="stack-smash")StackScenery.names else StudioLook.backdrops,look.backdrop){applyLook(look.copy(backdrop=it))}}
         val r2=row()
         action(r2,"Palette"){choose("Scene palette",listOf("Aurora","Sunset","Lagoon","Gold","Silver","Amethyst"),-1){val p=StudioLook.palettes[it];applyLook(look.copy(first=p.first,second=p.second))}}
         action(r2,"Color A"){colorDialog("First scene color",look.first){applyLook(look.copy(first=it))}}

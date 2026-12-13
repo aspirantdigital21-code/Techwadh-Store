@@ -1,0 +1,290 @@
+package com.techwadh.store
+
+import android.graphics.Color
+import android.opengl.GLES30 as G
+import android.opengl.Matrix
+import com.techwadh.engine.HelixRailway as H
+import com.techwadh.engine.RailFrame
+import com.techwadh.engine.RailPose
+import com.techwadh.engine.RailProfile
+import com.techwadh.engine.RailVec as V
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import kotlin.math.*
+
+/** Original 3D railway. Static infrastructure and dynamic rolling stock use
+ * independent instanced batches, one shared lighting program and depth buffer. */
+class RailwayPainter:AutoCloseable {
+    private data class Mesh(val vao:Int,val vbo:Int,val count:Int)
+    private class Batch {
+        var data=FloatArray(19*256);var length=0
+        val count get()=length/19
+        fun clear(){length=0}
+        fun add(p:V,x:V,y:V,z:V,c:Int){
+            if(length+19>data.size)data=data.copyOf(data.size*2)
+            fun v(a:V,w:Float){data[length++]=a.x.toFloat();data[length++]=a.y.toFloat();data[length++]=a.z.toFloat();data[length++]=w}
+            v(x,0f);v(y,0f);v(z,0f);v(p,1f)
+            data[length++]=Color.red(c)/255f;data[length++]=Color.green(c)/255f;data[length++]=Color.blue(c)/255f
+        }
+    }
+    private class Stream(val id:Int){
+        var count=0
+        var scratch:FloatBuffer?=null
+        fun upload(batch:Batch,usage:Int){
+            count=batch.count
+            var b=scratch
+            if(b==null||b.capacity()<batch.length){
+                b=ByteBuffer.allocateDirect(max(19,batch.data.size)*4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+                scratch=b
+            }
+            val buffer=checkNotNull(b)
+            buffer.clear();buffer.put(batch.data,0,batch.length);buffer.flip()
+            G.glBindBuffer(G.GL_ARRAY_BUFFER,id)
+            G.glBufferData(G.GL_ARRAY_BUFFER,batch.length*4,buffer,usage)
+        }
+    }
+    private var program=0
+    private var box:Mesh?=null;private var cylinder:Mesh?=null
+    private var trackBoxes:Stream?=null;private var trackCylinders:Stream?=null
+    private var trainBoxes:Stream?=null;private var trainCylinders:Stream?=null
+    private val boxes=Batch();private val wheels=Batch()
+    private var builtVariant=-1
+    private var vpLoc=-1;private var eyeLoc=-1;private var fogLoc=-1;private var styleLoc=-1
+    private val view=FloatArray(16);private val projection=FloatArray(16);private val vp=FloatArray(16)
+    private val X=V(1.0,0.0,0.0);private val Y=V(0.0,1.0,0.0);private val Z=V(0.0,0.0,1.0)
+    private fun rgb(r:Int,g:Int,b:Int)=Color.rgb(r.coerceIn(0,255),g.coerceIn(0,255),b.coerceIn(0,255))
+    private fun mix(a:Int,b:Int,t:Double)=rgb((Color.red(a)*(1-t)+Color.red(b)*t).toInt(),(Color.green(a)*(1-t)+Color.green(b)*t).toInt(),(Color.blue(a)*(1-t)+Color.blue(b)*t).toInt())
+    private fun shader(type:Int,src:String):Int{
+        val id=G.glCreateShader(type);G.glShaderSource(id,src);G.glCompileShader(id)
+        val result=IntArray(1);G.glGetShaderiv(id,G.GL_COMPILE_STATUS,result,0)
+        if(result[0]==0){val log=G.glGetShaderInfoLog(id);G.glDeleteShader(id);error(log)}
+        return id
+    }
+    fun initialize(){
+        val vs=shader(G.GL_VERTEX_SHADER,"""#version 300 es
+            precision highp float;
+            layout(location=0) in vec3 aPos;layout(location=1) in vec3 aNormal;
+            layout(location=2) in vec4 m0;layout(location=3) in vec4 m1;
+            layout(location=4) in vec4 m2;layout(location=5) in vec4 m3;
+            layout(location=6) in vec3 aColor;
+            uniform mat4 uVP;out vec3 vNormal;out vec3 vWorld;out vec3 vColor;
+            void main(){
+                mat4 m=mat4(m0,m1,m2,m3);vec4 p=m*vec4(aPos,1.0);
+                vec3 s=vec3(dot(m0.xyz,m0.xyz),dot(m1.xyz,m1.xyz),dot(m2.xyz,m2.xyz));
+                vNormal=normalize(mat3(m)*(aNormal/max(s,vec3(0.000001))));
+                vWorld=p.xyz;vColor=aColor;gl_Position=uVP*p;
+            }
+        """.trimIndent())
+        val fs=try{shader(G.GL_FRAGMENT_SHADER,"""#version 300 es
+            precision highp float;
+            in vec3 vNormal;in vec3 vWorld;in vec3 vColor;
+            uniform vec3 uEye,uFog;uniform int uStyle;out vec4 frag;
+            void main(){
+                vec3 n=normalize(vNormal),v=normalize(uEye-vWorld);
+                vec3 sun=normalize(vec3(-0.55,0.88,0.38));
+                float diffuse=max(dot(n,sun),0.0);
+                float fill=max(dot(n,normalize(vec3(0.65,0.4,-0.65))),0.0);
+                float spec=pow(max(dot(n,normalize(v+sun)),0.0),uStyle==2?64.0:28.0);
+                float rim=pow(1.0-max(dot(n,v),0.0),3.0);
+                vec3 c=vColor*(0.34+0.58*diffuse+0.13*fill)+vec3(spec*(uStyle==2?0.42:0.12)+rim*0.035);
+                if(uStyle==1)c=vColor*(0.56+0.44*diffuse);
+                if(uStyle==3)c=mix(c,vColor,0.27)+vColor*rim*0.13;
+                if(uStyle==4)c=vColor*(0.30+0.58*diffuse)+vec3(rim*0.12);
+                float fog=smoothstep(35.0,115.0,length(uEye-vWorld));
+                frag=vec4(clamp(mix(c,uFog,fog*0.93),0.0,1.0),1.0);
+            }
+        """.trimIndent())}catch(e:Exception){G.glDeleteShader(vs);throw e}
+        program=G.glCreateProgram();G.glAttachShader(program,vs);G.glAttachShader(program,fs);G.glLinkProgram(program)
+        G.glDeleteShader(vs);G.glDeleteShader(fs)
+        val n=IntArray(1);G.glGetProgramiv(program,G.GL_LINK_STATUS,n,0);check(n[0]!=0){G.glGetProgramInfoLog(program)}
+        vpLoc=G.glGetUniformLocation(program,"uVP");eyeLoc=G.glGetUniformLocation(program,"uEye");fogLoc=G.glGetUniformLocation(program,"uFog");styleLoc=G.glGetUniformLocation(program,"uStyle")
+        box=mesh(false);cylinder=mesh(true)
+        fun stream():Stream{G.glGenBuffers(1,n,0);check(n[0]!=0);return Stream(n[0])}
+        trackBoxes=stream();trackCylinders=stream();trainBoxes=stream();trainCylinders=stream()
+    }
+    private fun mesh(round:Boolean):Mesh{
+        val vertices=ArrayList<Float>()
+        fun tri(a:V,b:V,c:V,n:V){for(p in listOf(a,b,c)){vertices.add(p.x.toFloat());vertices.add(p.y.toFloat());vertices.add(p.z.toFloat());vertices.add(n.x.toFloat());vertices.add(n.y.toFloat());vertices.add(n.z.toFloat())}}
+        fun quad(a:V,b:V,c:V,d:V,n:V){tri(a,b,c,n);tri(a,c,d,n)}
+        if(!round){
+            for((n,a,b) in listOf(Triple(X,Y,Z),Triple(X*(-1.0),Y,Z),Triple(Y,X,Z),Triple(Y*(-1.0),X,Z),Triple(Z,X,Y),Triple(Z*(-1.0),X,Y))){
+                val p=n*.5;quad(p-a*.5-b*.5,p+a*.5-b*.5,p+a*.5+b*.5,p-a*.5+b*.5,n)
+            }
+        }else{
+            val sides=20
+            for(i in 0 until sides){
+                val a=2*PI*i/sides;val b=2*PI*(i+1)/sides
+                val p=V(.5*cos(a),0.0,.5*sin(a));val q=V(.5*cos(b),0.0,.5*sin(b))
+                val n=V(cos((a+b)/2),0.0,sin((a+b)/2))
+                quad(p-Y*.5,q-Y*.5,q+Y*.5,p+Y*.5,n)
+                tri(Y*.5,p+Y*.5,q+Y*.5,Y);tri(Y*(-.5),p-Y*.5,q-Y*.5,Y*(-1.0))
+            }
+        }
+        val data=ByteBuffer.allocateDirect(vertices.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        vertices.forEach{data.put(it)};data.flip()
+        val n=IntArray(1);G.glGenVertexArrays(1,n,0);val a=n[0]
+        G.glGenBuffers(1,n,0);val b=n[0]
+        try{
+            check(a!=0&&b!=0)
+            G.glBindVertexArray(a);G.glBindBuffer(G.GL_ARRAY_BUFFER,b)
+            G.glBufferData(G.GL_ARRAY_BUFFER,vertices.size*4,data,G.GL_STATIC_DRAW)
+            G.glVertexAttribPointer(0,3,G.GL_FLOAT,false,24,0);G.glEnableVertexAttribArray(0)
+            G.glVertexAttribPointer(1,3,G.GL_FLOAT,false,24,12);G.glEnableVertexAttribArray(1)
+            return Mesh(a,b,vertices.size/6)
+        }catch(e:Exception){if(a!=0)G.glDeleteVertexArrays(1,intArrayOf(a),0);if(b!=0)G.glDeleteBuffers(1,intArrayOf(b),0);throw e}
+        finally{G.glBindVertexArray(0);G.glBindBuffer(G.GL_ARRAY_BUFFER,0)}
+    }
+    private fun block(batch:Batch,p:V,sx:Double,sy:Double,sz:Double,c:Int)=batch.add(p,X*sx,Y*sy,Z*sz,c)
+    private fun beam(batch:Batch,a:V,b:V,width:Double,height:Double,c:Int,overlap:Double=0.0){
+        val d=b-a;val pose=H.basis((a+b)*.5,d)
+        batch.add(pose.center,pose.right*width,pose.up*height,pose.forward*(d.norm()+overlap),c)
+    }
+    private fun part(batch:Batch,p:RailPose,x:Double,y:Double,z:Double,sx:Double,sy:Double,sz:Double,c:Int){
+        batch.add(p.center+p.right*x+p.up*y+p.forward*z,p.right*sx,p.up*sy,p.forward*sz,c)
+    }
+    private fun terrainColor(v:Int)=when(v){0->rgb(91,119,103);1->rgb(164,99,65);2->rgb(111,153,176);3->rgb(46,54,84);else->rgb(106,112,124)}
+    private fun infrastructure(v:Int){
+        val p=H.profiles[v];val base=terrainColor(v);val dark=mix(base,Color.BLACK,.45)
+        val metal=rgb(180,192,199);val bed=rgb(61,71,81);val sleeper=if(v==3)rgb(79,104,143)else rgb(123,99,75)
+        boxes.clear();wheels.clear()
+        // A vertically periodic canyon/viaduct keeps rebasing invisible, even on hour-long exports.
+        for(turn in -7..7){
+            val y=-turn*p.pitch
+            val coreRadius=p.radius-2.20
+            block(wheels,V(0.0,y-p.pitch*.5,0.0),coreRadius*1.82,p.pitch+.03,coreRadius*1.82,dark)
+            for(k in 0 until 4){
+                val band=y-p.pitch*(k+.5)/4
+                val w=coreRadius*(1.88+0.10*sin(k*2.1))
+                block(wheels,V(0.0,band,0.0),w,p.pitch/4+.015,w,mix(base,dark,.15+.13*k))
+            }
+            for(j in 0 until 18){
+                val a=j*2*PI/18
+                val radius=coreRadius*(.91+.045*sin(j*2.7))
+                val height=p.pitch*(.66+.23*cos(j*1.61))
+                val x=cos(a)*radius;val z=sin(a)*radius
+                block(wheels,V(x,y-p.pitch*.5,z),.70+.21*sin(j*2.3),height,.76+.18*cos(j*1.9),mix(base,dark,.20+.15*sin(j*3.2)))
+            }
+            val n=96
+            for(i in 0 until n){
+                val s=(turn+i.toDouble()/n)*p.turnLength
+                val next=s+p.turnLength/n
+                val a=H.point(p,s);val b=H.point(p,next)
+                beam(boxes,a-Y*.24,b-Y*.24,1.68,.27,bed,.012)
+                for(side in listOf(-1.0,1.0)){
+                    val ra=H.point(p,s,side*H.GAUGE/2)-Y*.045
+                    val rb=H.point(p,next,side*H.GAUGE/2)-Y*.045
+                    beam(boxes,ra,rb,.075,.09,metal,.009)
+                    // Raised edge of the viaduct, distinct from the running rails.
+                    val ea=H.point(p,s,side*.79)-Y*.13
+                    val eb=H.point(p,next,side*.79)-Y*.13
+                    beam(boxes,ea,eb,.075,.10,if(v==3)rgb(60,180,214)else mix(bed,metal,.35),.009)
+                }
+                if(i%2==0){
+                    val q=H.bogie(p,s+p.turnLength/n*.5)
+                    part(boxes,q,0.0,-.13,0.0,1.40,.10,.14,sleeper)
+                }
+                if(i%12==0){
+                    val radial=V(a.x,0.0,a.z).unit()
+                    val inside=radial*(coreRadius*.89)+V(0.0,a.y-.64,0.0)
+                    val outside=a-Y*.64
+                    beam(boxes,inside,outside,.38,.30,mix(bed,metal,.24))
+                    // Vertical piers between stacked viaduct decks.
+                    val col=radial*(p.radius-.78)+V(0.0,a.y-p.pitch*.5-.25,0.0)
+                    block(boxes,col,.23,p.pitch-.35,.23,mix(bed,metal,.18))
+                }
+            }
+        }
+        checkNotNull(trackBoxes).upload(boxes,G.GL_STATIC_DRAW)
+        checkNotNull(trackCylinders).upload(wheels,G.GL_STATIC_DRAW)
+        builtVariant=v
+    }
+    private fun rollingStock(f:RailFrame,look:StudioLook){
+        boxes.clear();wheels.clear()
+        val p=f.profile;val chassis=rgb(43,49,58);val rim=rgb(137,149,160);val tire=rgb(28,34,43)
+        for(i in 0..f.wagons){
+            val s=H.carDistance(f,i);val pose=H.car(p,s);val lead=i==0
+            val paint=if(lead)look.first else mix(look.first,look.second,(i%7)/6.0)
+            part(boxes,pose,0.0,.43,0.0,1.17,.16,H.CAR_LENGTH,chassis)
+            if(lead){
+                // Original electric freight locomotive, cab and stepped long hood.
+                part(boxes,pose,0.0,.82,-.22,1.02,.64,1.07,paint)
+                part(boxes,pose,0.0,1.05,.46,1.12,.91,.62,paint)
+                part(boxes,pose,0.0,1.55,.46,1.17,.08,.69,mix(paint,Color.WHITE,.28))
+                part(boxes,pose,0.0,1.27,.779,.83,.25,.022,rgb(35,66,83))
+                part(boxes,pose,0.0,1.27,.795,.038,.26,.025,rgb(177,191,197))
+                for(side in listOf(-1.0,1.0)){
+                    part(boxes,pose,side*.569,1.27,.46,.024,.25,.36,rgb(36,65,81))
+                    part(boxes,pose,side*.34,.69,.79,.16,.13,.045,rgb(255,226,151))
+                    part(boxes,pose,side*.525,.77,-.28,.022,.18,.74,mix(chassis,rim,.35))
+                }
+                part(boxes,pose,0.0,.42,.88,1.06,.18,.14,rgb(196,160,63))
+                part(boxes,pose,0.0,1.19,-.39,.64,.10,.28,chassis)
+            }else{
+                // Alternating container wagons and mineral hoppers; roof ribs and corner beams.
+                val h=if(i%5==0).67 else .87
+                part(boxes,pose,0.0,.52+h/2,0.0,1.08,h,1.52,paint)
+                part(boxes,pose,0.0,.53+h,0.0,1.12,.055,1.56,mix(paint,Color.WHITE,.22))
+                for(side in listOf(-1.0,1.0)){
+                    part(boxes,pose,side*.55,.62,0.0,.04,.10,1.53,mix(paint,chassis,.36))
+                    for(k in -3..3)part(boxes,pose,side*.555,.53+h/2,k*.20,.045,h*.87,.045,mix(paint,Color.WHITE,.17))
+                    part(boxes,pose,side*.555,.76,0.0,.025,.085,.31,mix(paint,Color.WHITE,.58))
+                }
+            }
+            for(b in listOf(-H.BOGIE_OFFSET,H.BOGIE_OFFSET)){
+                val bog=H.bogie(p,s+b)
+                part(boxes,bog,0.0,.27,0.0,1.02,.12,.33,chassis)
+                part(boxes,bog,0.0,H.WHEEL_RADIUS,0.0,.96,.07,.07,rim)
+                val theta=(f.distance-i*H.CAR_SPACING+b)/H.WHEEL_RADIUS
+                // Cylinder axis is the rail lateral direction; wheel spokes rotate with travelled distance.
+                val wx=bog.forward*cos(theta)+bog.up*sin(theta)
+                val wz=wx.cross(bog.right).unit()
+                for(side in listOf(-1.0,1.0)){
+                    val center=bog.center+bog.right*(side*H.GAUGE/2)+bog.up*H.WHEEL_RADIUS
+                    wheels.add(center,wx*(2*H.WHEEL_RADIUS),bog.right*.105,wz*(2*H.WHEEL_RADIUS),tire)
+                    wheels.add(center+bog.right*(side*.058),wx*.27,bog.right*.034,wz*.27,rim)
+                    boxes.add(center+bog.right*(side*.079),wx*.28,bog.right*.025,wz*.045,chassis)
+                }
+            }
+            if(i<f.wagons){
+                val behind=H.car(p,s-H.CAR_SPACING)
+                val a=pose.center+pose.up*.35-pose.forward*(H.CAR_LENGTH/2)
+                val b=behind.center+behind.up*.35+behind.forward*(H.CAR_LENGTH/2)
+                beam(boxes,a,b,.115,.095,rim,.04)
+            }
+        }
+        checkNotNull(trainBoxes).upload(boxes,G.GL_STREAM_DRAW)
+        checkNotNull(trainCylinders).upload(wheels,G.GL_STREAM_DRAW)
+    }
+    private fun draw(mesh:Mesh,stream:Stream){
+        if(stream.count==0)return
+        G.glBindVertexArray(mesh.vao);G.glBindBuffer(G.GL_ARRAY_BUFFER,stream.id)
+        for(i in 0..3){val a=i+2;G.glVertexAttribPointer(a,4,G.GL_FLOAT,false,76,i*16);G.glEnableVertexAttribArray(a);G.glVertexAttribDivisor(a,1)}
+        G.glVertexAttribPointer(6,3,G.GL_FLOAT,false,76,64);G.glEnableVertexAttribArray(6);G.glVertexAttribDivisor(6,1)
+        G.glDrawArraysInstanced(G.GL_TRIANGLES,0,mesh.count,stream.count)
+    }
+    fun draw(frame:RailFrame,width:Int,height:Int,look:StudioLook){
+        check(program!=0)
+        if(builtVariant!=frame.variant)infrastructure(frame.variant)
+        rollingStock(frame,look)
+        val aspect=width.toDouble()/height.coerceAtLeast(1)
+        val camera=H.camera(frame,aspect);val e=camera.eye;val t=camera.target
+        Matrix.setLookAtM(view,0,e.x.toFloat(),e.y.toFloat(),e.z.toFloat(),t.x.toFloat(),t.y.toFloat(),t.z.toFloat(),0f,1f,0f)
+        Matrix.perspectiveM(projection,0,44f,aspect.toFloat(),.18f,180f)
+        Matrix.multiplyMM(vp,0,projection,0,view,0)
+        G.glEnable(G.GL_DEPTH_TEST);G.glDepthMask(true);G.glClearDepthf(1f);G.glClear(G.GL_DEPTH_BUFFER_BIT)
+        G.glDisable(G.GL_CULL_FACE);G.glUseProgram(program)
+        G.glUniformMatrix4fv(vpLoc,1,false,vp,0);G.glUniform3f(eyeLoc,e.x.toFloat(),e.y.toFloat(),e.z.toFloat())
+        G.glUniform3f(fogLoc,Color.red(look.background)/255f,Color.green(look.background)/255f,Color.blue(look.background)/255f)
+        G.glUniform1i(styleLoc,look.style)
+        draw(checkNotNull(cylinder),checkNotNull(trackCylinders));draw(checkNotNull(box),checkNotNull(trackBoxes))
+        draw(checkNotNull(box),checkNotNull(trainBoxes));draw(checkNotNull(cylinder),checkNotNull(trainCylinders))
+        G.glBindVertexArray(0);G.glBindBuffer(G.GL_ARRAY_BUFFER,0);G.glDisable(G.GL_DEPTH_TEST)
+    }
+    override fun close(){
+        for(m in listOfNotNull(box,cylinder)){G.glDeleteVertexArrays(1,intArrayOf(m.vao),0);G.glDeleteBuffers(1,intArrayOf(m.vbo),0)}
+        for(s in listOfNotNull(trackBoxes,trackCylinders,trainBoxes,trainCylinders))G.glDeleteBuffers(1,intArrayOf(s.id),0)
+        if(program!=0)G.glDeleteProgram(program)
+        program=0;box=null;cylinder=null;trackBoxes=null;trackCylinders=null;trainBoxes=null;trainCylinders=null;builtVariant=-1
+    }
+}

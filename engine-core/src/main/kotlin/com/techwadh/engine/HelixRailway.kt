@@ -97,12 +97,12 @@ class HelixRailway:Scene<RailFrame>{
             val a=p.handedness*s/p.arcPerRadian
             val radial=RailVec(cos(a),0.0,sin(a))
             val t=tangent(p,s)
-            val width=max(1.0,0.75/aspect)
+            val width=max(1.0,0.95/aspect)
             return when(p.camera){
                 1->RailCamera(head+radial*7.5+t*(-7.0)+RailVec(0.0,4.0,0.0),head+t*2.2)
                 2->RailCamera(RailVec(p.radius*1.35*width,mid.y+p.radius*2.75*width,p.radius*1.65*width),RailVec(0.0,mid.y,0.0))
                 3->RailCamera(head+radial*9.0+t*4.2+RailVec(0.0,1.8,0.0),head-t*2.5+RailVec(0.0,.6,0.0))
-                4->{val yaw=a*.0+2*PI*(f.distance/(p.turnLength*3.0)%1.0);val d=p.radius*3.1*width
+                4->{val yaw=2*PI*(f.distance/(p.turnLength*3.0)%1.0);val d=p.radius*3.1*width
                     RailCamera(RailVec(cos(yaw)*d,mid.y+p.radius*1.15*width,sin(yaw)*d),RailVec(0.0,mid.y,0.0))}
                 else->RailCamera(RailVec(p.radius*2.4*width,mid.y+p.radius*.95*width,p.radius*2.1*width),RailVec(0.0,mid.y,0.0))
             }

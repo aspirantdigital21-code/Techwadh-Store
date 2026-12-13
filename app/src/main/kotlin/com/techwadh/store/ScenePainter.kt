@@ -3,6 +3,7 @@ import android.graphics.Color
 import android.opengl.GLES30 as G
 import com.techwadh.engine.SquareFrame
 import com.techwadh.engine.CubeFrame
+import com.techwadh.engine.RailFrame
 import com.techwadh.engine.ParticleFrame
 import com.techwadh.engine.ParticleReactor
 import com.techwadh.engine.ReactorProfile
@@ -12,6 +13,7 @@ import java.nio.ByteOrder
 /** One GL-context-owned painter shared by preview and independent export. */
 class ScenePainter:AutoCloseable {
     private var cube:CubePainter?=null
+    private var railway:RailwayPainter?=null
     private var program=0;private var vao=0;private var particleVbo=0
     private val particleData=ByteBuffer.allocateDirect(ParticleReactor.CAPACITY*12).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private var uAngle=-1;private var uVariant=-1;private var uProfile=-1
@@ -78,13 +80,17 @@ class ScenePainter:AutoCloseable {
             }
             G.glBindVertexArray(0)
         }
+        if(frame is RailFrame){
+            val p=railway?:RailwayPainter().also{new->try{new.initialize();railway=new}catch(e:Exception){new.close();throw e}}
+            p.draw(frame,width,height,look)
+        }
         if(frame is CubeFrame){
             val p=cube?:CubePainter().also{new->try{new.initialize();cube=new}catch(e:Exception){new.close();throw e}}
             p.draw(frame,width,height,look)
         }
     }
     override fun close(){
-        cube?.close();cube=null
+        cube?.close();cube=null;railway?.close();railway=null
         if(particleVbo!=0)G.glDeleteBuffers(1,intArrayOf(particleVbo),0)
         if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0)
         if(program!=0)G.glDeleteProgram(program)

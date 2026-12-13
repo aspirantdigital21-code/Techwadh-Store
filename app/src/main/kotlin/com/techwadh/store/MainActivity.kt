@@ -268,7 +268,7 @@ class MainActivity : Activity() {
     private fun sceneIndex()=sceneIds.indexOf(sceneId).coerceAtLeast(0)
     private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum","helix-railway","fractal-studio"->2;else->3}
     private fun parameterMax()=if(sceneId=="multiplication-reactor")6 else 4
-    private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};"helix-railway"->com.techwadh.engine.HelixRailway.profiles.map{it.name};"fractal-studio"->com.techwadh.engine.FractalDesign.targets.map{it.name};else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
+    private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};"helix-railway"->com.techwadh.engine.HelixRailway.profiles.map{it.name};"fractal-studio"->com.techwadh.engine.FractalRoutes.names;else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
     private lateinit var gestureSettings:FullscreenGestureSettings
     private var gestureLayers:TextLayers?=null
     private var gestureZone:GestureZone?=null
@@ -299,7 +299,7 @@ class MainActivity : Activity() {
         if(sceneId=="multiplication-reactor")return "Particle cap  ·  "+com.techwadh.engine.ReactorProfile.caps[p]
         if(sceneId=="cube-continuum")return "Fit hold · "+com.techwadh.engine.CubeContinuum.dwells[p]+" s"
         if(sceneId=="helix-railway")return "Train length · "+com.techwadh.engine.HelixRailway.wagonCounts[p]+" wagons + locomotive"
-        if(sceneId=="fractal-studio")return "Zoom rate · "+com.techwadh.engine.FractalDesign.rates[p]+" decades/s"
+        if(sceneId=="fractal-studio")return "Zoom rate · "+com.techwadh.engine.FractalRoutes.rates[p]+" decades/s"
         val n=com.techwadh.engine.RecursiveSquares.side(p)
         return "Max depth "+p+"  ·  "+java.text.NumberFormat.getIntegerInstance().format(n*n)+" tiles"
     }
@@ -472,7 +472,7 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(sceneNames[sceneIndex()],21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B31",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B32",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(sceneCategories[sceneIndex()],10f,accent,true);info.addView(category);root.addView(info)

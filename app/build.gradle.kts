@@ -19,4 +19,17 @@ android {
     }
 }
 kotlin { jvmToolchain(17) }
-dependencies { implementation(project(":engine-core")) }
+val flagshipAssets = layout.buildDirectory.dir("generated/flagship-assets")
+val generateFlagshipAssets by tasks.registering(Exec::class) {
+    val script = rootProject.file("tools/assets/generate-flagship.py")
+    inputs.file(script)
+    outputs.dir(flagshipAssets)
+    commandLine("python3", script.absolutePath, flagshipAssets.get().asFile.absolutePath)
+}
+android.sourceSets.getByName("main").assets.srcDir(flagshipAssets)
+tasks.named("preBuild").configure { dependsOn(generateFlagshipAssets) }
+dependencies {
+    implementation(project(":engine-core"))
+    implementation("com.google.android.filament:filament-android:1.56.0")
+    implementation("com.google.android.filament:gltfio-android:1.56.0")
+}

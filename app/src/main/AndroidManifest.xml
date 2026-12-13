@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-feature android:glEsVersion="0x00030000" android:required="false"/>
     <application android:label="TechWadh Store" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
+        <activity android:name=".FlagshipActivity" android:exported="false"/>
         <activity android:name=".DiagnosticsActivity" android:exported="false"/>
         <service android:name=".ExportService" android:exported="false" android:foregroundServiceType="mediaProcessing|dataSync"/>
         <service android:name=".SimulationService" android:exported="false" android:foregroundServiceType="specialUse">

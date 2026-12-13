@@ -146,6 +146,9 @@ object RailScenery {
             val ridge=abs(sin(a*2+x*.045))*.65+.35
             return when(route){
                 1->q.y-1.1+near*(-4+far*(12+26*ridge))
+                5->-1.8+.12*sin(a*2+x*.1)
+                6->-15.5+1.2*sin(x*.21+a*2)
+                7->q.y-1.4+near*(-9+far*(24+38*ridge))
                 2->-.8+.12*sin(x*.19+a*3)
                 3->-8+near*far*(10+18*ridge)
                 else->q.y-1.1+near*(2+far*(14+25*ridge))
@@ -153,6 +156,9 @@ object RailScenery {
         }
         fun color(z:Double,x:Double,h:Double):C{
             val d=abs(x-RailRoutes.centerAtZ(route,z).x-1.8)
+            if(route==5)return if(abs(x-q.x-1.8)<10)col(63,68,75) else col(99,113,105)
+            if(route==6)return col(57,107,107).mix(col(142,177,151),.34+.19*sin(x*.18+z*.11))
+            if(route==7&&h>35)return rock.mix(snow,smooth(35.0,55.0,h))
             if(route==2)return water.mix(col(77,177,202),.19+.12*sin(z*.11+x*.18))
             if(route==3&&d<14)return water.mix(col(84,150,164),.15)
             if(v==2)return col(145,187,210).mix(snow,.45+.5*smooth(1.0,22.0,h))
@@ -176,13 +182,25 @@ object RailScenery {
             val x=q.x+1.8+side*(13+11*k)
             val h=ground(z,x)
             when{
+                route==5->{
+                    val bw=4.4+3*k;val bh=9+23*k
+                    val wall=col(116,145,166).mix(col(207,216,219),k*.6)
+                    m.box(x,h,z,bw,bh,bw*.8,wall)
+                    for(floor in 1..(bh/1.65).toInt())m.box(x,h+floor*1.65,z,bw+.055,.26,bw*.8+.055,col(47,81,105))
+                    if(j%3==0){m.box(x+side*8,h,z,5.0,4.5,5.5,col(210,207,190));m.tree(x-side*4,h,z,3.5,col(53,124,69),false)}
+                }
+                route==6->{
+                    for(k2 in 0..3){val dx=x+(k2-1.5)*.65;val coral=if(j%2==0)col(217,119,109)else col(187,126,183);m.cone(dx,h,z,.32+ k2*.08,1.2+k*(1+k2*.30),coral,6,.10)}
+                    if(j%4==0)m.cone(x+side*4,h,z,2.4,2.0,col(88,122,118),7,.6)
+                }
                 route==2->{if(j%8==0){val ix=side*(48+12*k);m.cone(ix,-1.1,z,10+5*k,3.2,col(218,202,157),10,6.0);m.tree(ix,2.1,z,3.5,col(48,118,64),false)}}
                 v==2->m.cone(x,h,z,2.1+k,4+4*k,snow,6,.1)
                 v==7||v==1->m.cone(x,h,z,2.2+k,3+4*k,base,6,1.0)
                 v==3||v==4->m.box(x,h,z,3.0,4+9*k,3.0,base)
                 else->{
-                    m.tree(x,h,z,2.8+3*k,if(v==9)col(215,135,47)else col(38,109,52),v!=8)
+                    m.tree(x,h,z,if(route==7)4.0+4*k else 2.8+3*k,if(v==9)col(215,135,47)else col(38,109,52),v!=8)
                     if(j%7==0&&route!=3)m.house(x+side*4,ground(z,x+side*4),z,3.1,2.0,col(237,221,187))
+                    if(route==7&&j%2==0){val tx=x+side*9;m.tree(tx,ground(z,tx),z+1,5.1+2*k,col(32,86,48),true)}
                 }
             }
         }

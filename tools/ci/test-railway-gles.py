@@ -170,6 +170,41 @@ for kind in (0,1):
     assert bind(G,"glGetError",U)()==0
     assert max(pixel[:3])>20,("Black fountain shader output",kind,list(pixel))
 print("PASS: fountain plate and sphere shader branches rendered")
+# Fractal exact shader: real pixel readback at shallow, middle and deep zoom.
+source=pathlib.Path("app/src/main/kotlin/com/techwadh/store/FractalPainter.kt").read_text()
+shaders=re.findall(r'"""\s*(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
+assert len(shaders)==2
+vs=compile_shader(0x8B31,shaders[0]);fs=compile_shader(0x8B30,shaders[1])
+prog=bind(G,"glCreateProgram",U)()
+for sh in (vs,fs):bind(G,"glAttachShader",None,U,U)(prog,sh)
+bind(G,"glLinkProgram",None,U)(prog)
+bind(G,"glGetProgramiv",None,U,U,C.POINTER(I))(prog,0x8B82,C.byref(status))
+bind(G,"glGetProgramInfoLog",None,U,I,C.POINTER(I),P)(prog,len(log),None,log)
+assert status.value,log.value.decode()
+bind(G,"glUseProgram",None,U)(prog)
+# Exact orbit of c=i: 0,i,-1+i,-i, then repeat from index 2.
+bind(G,"glUniform2fv",None,I,I,C.POINTER(F))(loc(prog,b"uOrbit[0]"),5,(F*10)(0,0,0,1,-1,1,0,-1,0,0))
+for name,value in [(b"uPre",2),(b"uSize",4),(b"uStyle",0)]:
+    bind(G,"glUniform1i",None,I,I)(loc(prog,name),value)
+bind(G,"glUniform2f",None,I,F,F)(loc(prog,b"uOffset"),0,0)
+for name,color in [(b"uA",(.2,.9,.6)),(b"uB",(.6,.2,.9)),(b"uBg",(.02,.03,.05))]:
+    bind(G,"glUniform3f",None,I,F,F,F)(loc(prog,name),*color)
+bind(G,"glUniform1f",None,I,F)(loc(prog,b"uAspect"),.5625)
+bind(G,"glUniform1f",None,I,F)(loc(prog,b"uPhase"),.2)
+images=[]
+for depth in (0,12,24):
+    bind(G,"glUniform1f",None,I,F)(loc(prog,b"uSpan"),5.6*10.0**-depth)
+    bind(G,"glClear",None,U)(0x4000)
+    bind(G,"glDrawArrays",None,U,I,I)(5,0,4)
+    pix=(C.c_ubyte*(16*16*4))()
+    bind(G,"glReadPixels",None,I,I,I,I,U,U,P)(0,0,16,16,0x1908,0x1401,pix)
+    assert bind(G,"glGetError",U)()==0
+    image=bytes(pix)
+    colors={image[i:i+3] for i in range(0,len(image),4)}
+    assert len(colors)>8,("Collapsed fractal",depth,len(colors))
+    images.append(image)
+    print("PASS: fractal depth",depth,"distinct colors",len(colors))
+assert len(set(images))==3
 bind(E,"eglMakeCurrent",U,P,P,P,P)(display,None,None,None)
 bind(E,"eglDestroyContext",U,P,P)(display,ctx)
 bind(E,"eglDestroySurface",U,P,P)(display,surface)

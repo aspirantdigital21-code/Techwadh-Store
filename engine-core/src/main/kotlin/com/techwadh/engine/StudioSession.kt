@@ -6,7 +6,8 @@ class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
     private val registry=SceneRegistry<Any>(listOf(
         SceneDescriptor("recursive-squares","Recursive Squares",1) to {RecursiveSquares()},
         SceneDescriptor("multiplication-reactor","Multiplication Reactor",1) to {ParticleReactor()},
-        SceneDescriptor("cube-continuum","Cube Continuum",1) to {CubeContinuum()}
+        SceneDescriptor("cube-continuum","Cube Continuum",1) to {CubeContinuum()},
+        SceneDescriptor("helix-railway","Helix Railway",1) to {HelixRailway()}
     ))
     val descriptors get()=registry.descriptors
     private var active:Scene<Any>?=null
@@ -29,10 +30,11 @@ class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
             is RecursiveSquares->{require(index in 0..4);s.maxDepth=index;s.seek(index);playing=false}
             is ParticleReactor->{require(index in ReactorProfile.caps.indices);s.limit=ReactorProfile.caps[index]}
             is CubeContinuum->{s.dwellIndex=index;clock.reset()}
+            is HelixRailway->s.lengthIndex=index
         }
     }
     fun configureExport(parameter:Int,variant:Int,speed:Double){this.parameter(parameter);this.variant(variant);this.speed=speed;reset();playing=true}
-    fun variant(index:Int){val s=active;require(if(s is CubeContinuum)ShapeDesign.valid(index) else index in 0..4);if(s is ParticleReactor&&s.variant!=index){s.variant=index;reset()};if(s is CubeContinuum&&s.variant!=index){val old=ShapeDesign.decode(s.variant);val next=ShapeDesign.decode(index);s.variant=index;if(old.preset!=next.preset||old.movement!=next.movement||old.mode!=next.mode)clock.reset()}}
+    fun variant(index:Int){val s=active;require(if(s is CubeContinuum)ShapeDesign.valid(index) else index in 0..4);if(s is HelixRailway&&s.variant!=index){s.variant=index;clock.reset()};if(s is ParticleReactor&&s.variant!=index){s.variant=index;reset()};if(s is CubeContinuum&&s.variant!=index){val old=ShapeDesign.decode(s.variant);val next=ShapeDesign.decode(index);s.variant=index;if(old.preset!=next.preset||old.movement!=next.movement||old.mode!=next.mode)clock.reset()}}
     private fun step(t:Long,dt:Double){if(playing)checkNotNull(active).step(t,dt*speed)}
     fun advanceLive(ns:Long){if(playing)clock.advanceLive(ns,::step)}
     fun advanceOffline(ticks:Int){if(playing)clock.advanceOffline(ticks,::step)}

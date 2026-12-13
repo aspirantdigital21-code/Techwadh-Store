@@ -1,0 +1,111 @@
+package com.techwadh.engine
+
+import kotlin.math.*
+
+data class RailVec(val x:Double,val y:Double,val z:Double){
+    operator fun plus(b:RailVec)=RailVec(x+b.x,y+b.y,z+b.z)
+    operator fun minus(b:RailVec)=RailVec(x-b.x,y-b.y,z-b.z)
+    operator fun times(k:Double)=RailVec(x*k,y*k,z*k)
+    fun dot(b:RailVec)=x*b.x+y*b.y+z*b.z
+    fun cross(b:RailVec)=RailVec(y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x)
+    fun norm()=sqrt(dot(this))
+    fun unit():RailVec{val n=norm();require(n>1e-9);return this*(1/n)}
+}
+data class RailPose(val center:RailVec,val right:RailVec,val up:RailVec,val forward:RailVec)
+data class RailProfile(val name:String,val radius:Double,val pitch:Double,val handedness:Int,val cruise:Double,val camera:Int){
+    val slope=pitch/(2*PI)
+    val arcPerRadian=hypot(radius,slope)
+    val turnLength=arcPerRadian*2*PI
+}
+data class RailFrame(val variant:Int,val wagons:Int,val distance:Double,val velocity:Double,val joints:Long){
+    init{require(variant in HelixRailway.profiles.indices&&wagons in HelixRailway.wagonCounts&&distance.isFinite()&&distance>=0&&velocity.isFinite()&&velocity>=0&&joints>=0)}
+    val profile get()=HelixRailway.profiles[variant]
+    val turns get()=floor(distance/profile.turnLength).toLong()
+    val localDistance get()=distance-turns*profile.turnLength
+    val descent get()=distance/profile.turnLength*profile.pitch
+}
+data class RailCamera(val eye:RailVec,val target:RailVec)
+
+/** Original ideal constrained railway model. Arc-length-parametric constant-radius
+ * grade; gravity, rolling resistance and cruise governor. No rigid-body derailment. */
+class HelixRailway:Scene<RailFrame>{
+    override val descriptor=SceneDescriptor("helix-railway","Helix Railway",1)
+    private var distance=0.0
+    private var velocity=0.0
+    var variant=0
+        set(value){require(value in profiles.indices);if(field!=value){field=value;reset(0)}}
+    var lengthIndex=2
+        set(value){require(value in wagonCounts.indices);field=value}
+    override fun reset(seed:Long){distance=0.0;velocity=0.0}
+    override fun step(tick:Long,dtSeconds:Double){
+        require(dtSeconds.isFinite()&&dtSeconds in 0.0..0.05)
+        val p=profiles[variant]
+        // Powered locomotive with gravitational grade assistance and continuous braking.
+        val gravity=9.81*p.slope/p.arcPerRadian
+        val drag=0.12+0.018*velocity*velocity
+        val traction=(p.cruise-velocity)*1.45
+        val acceleration=(gravity-drag+traction).coerceIn(-3.0,2.4)
+        val next=(velocity+acceleration*dtSeconds).coerceIn(0.0,p.cruise*1.12)
+        distance+=(velocity+next)*0.5*dtSeconds
+        velocity=next
+    }
+    override fun snapshot():RailFrame{
+        val p=profiles[variant]
+        return RailFrame(variant,wagonCounts[lengthIndex],distance,velocity,floor(distance/(p.turnLength/24)).toLong())
+    }
+    override fun close(){reset(0)}
+    companion object{
+        const val GAUGE=0.82
+        const val CAR_SPACING=1.92
+        const val CAR_LENGTH=1.64
+        const val BOGIE_OFFSET=0.57
+        const val WHEEL_RADIUS=0.22
+        val wagonCounts=listOf(8,16,24,36,48)
+        val profiles=listOf(
+            RailProfile("Alpine Freight · Panorama",8.4,4.0,1,6.0,0),
+            RailProfile("Copper Canyon · Chase",9.2,4.5,-1,7.0,1),
+            RailProfile("Glacier Express · High angle",8.0,4.2,1,5.2,2),
+            RailProfile("Neon Viaduct · Low angle",9.8,4.8,-1,7.4,3),
+            RailProfile("Skyline Cargo · Orbit",10.6,5.0,1,6.8,4))
+        /** s increases downhill. Track y is top of rail, not the ballast. */
+        fun point(p:RailProfile,s:Double,radial:Double=0.0):RailVec{
+            val a=p.handedness*s/p.arcPerRadian
+            return RailVec((p.radius+radial)*cos(a),-s*p.slope/p.arcPerRadian,(p.radius+radial)*sin(a))
+        }
+        fun tangent(p:RailProfile,s:Double):RailVec{
+            val a=p.handedness*s/p.arcPerRadian
+            return RailVec(-p.radius*sin(a)*p.handedness,-p.slope,p.radius*cos(a)*p.handedness)*(1/p.arcPerRadian)
+        }
+        fun basis(center:RailVec,forward:RailVec):RailPose{
+            val f=forward.unit();val r=RailVec(f.z,0.0,-f.x).unit()
+            return RailPose(center,r,f.cross(r).unit(),f)
+        }
+        fun bogie(p:RailProfile,s:Double)=basis(point(p,s),tangent(p,s))
+        /** Each car body spans the chord between independently tracked bogies. */
+        fun car(p:RailProfile,s:Double):RailPose{
+            val a=point(p,s-BOGIE_OFFSET);val b=point(p,s+BOGIE_OFFSET)
+            return basis((a+b)*0.5,b-a)
+        }
+        fun carDistance(f:RailFrame,index:Int):Double{
+            require(index in 0..f.wagons)
+            return f.localDistance-index*CAR_SPACING
+        }
+        fun camera(f:RailFrame,aspect:Double):RailCamera{
+            require(aspect>0)
+            val p=f.profile;val s=f.localDistance
+            val head=point(p,s);val mid=point(p,s-f.wagons*CAR_SPACING*.48)
+            val a=p.handedness*s/p.arcPerRadian
+            val radial=RailVec(cos(a),0.0,sin(a))
+            val t=tangent(p,s)
+            val width=max(1.0,0.75/aspect)
+            return when(p.camera){
+                1->RailCamera(head+radial*7.5+t*(-7.0)+RailVec(0.0,4.0,0.0),head+t*2.2)
+                2->RailCamera(RailVec(p.radius*1.35*width,mid.y+p.radius*2.75*width,p.radius*1.65*width),RailVec(0.0,mid.y,0.0))
+                3->RailCamera(head+radial*9.0+t*4.2+RailVec(0.0,1.8,0.0),head-t*2.5+RailVec(0.0,.6,0.0))
+                4->{val yaw=a*.0+2*PI*(f.distance/(p.turnLength*3.0)%1.0);val d=p.radius*3.1*width
+                    RailCamera(RailVec(cos(yaw)*d,mid.y+p.radius*1.15*width,sin(yaw)*d),RailVec(0.0,mid.y,0.0))}
+                else->RailCamera(RailVec(p.radius*2.4*width,mid.y+p.radius*.95*width,p.radius*2.1*width),RailVec(0.0,mid.y,0.0))
+            }
+        }
+    }
+}

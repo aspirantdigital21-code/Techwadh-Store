@@ -24,6 +24,7 @@ import java.util.Locale
 import com.techwadh.engine.GestureAction
 import com.techwadh.engine.GestureZone
 import com.techwadh.engine.GesturePolicy
+import com.techwadh.engine.ShapeDesign
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -117,7 +118,7 @@ class MainActivity : Activity() {
             val seconds=recorded?.seconds?:length?.selectedItemPosition?.let{if(it==durations.size)custom.text.toString().toIntOrNull() else durations[it]}
             if(seconds==null||seconds !in 1..3600){custom.error="Enter 1–3600 seconds";return@setOnClickListener}
             prefs.edit().putInt("export-profile",res.selectedItemPosition).putInt("export-codec",codec.selectedItemPosition).putInt("export-duration",length?.selectedItemPosition?:1).apply()
-            val request=SceneExporter.Request(sceneId,look,variant,parameterBar?.progress?:defaultParameter(),((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width),profiles[res.selectedItemPosition],seconds,if(codec.selectedItemPosition==0)"video/avc" else "video/hevc",audio.isChecked,gain.progress/100f,recorded)
+            val request=SceneExporter.Request(sceneId,look,selectedVariant(),parameterBar?.progress?:defaultParameter(),((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width),profiles[res.selectedItemPosition],seconds,if(codec.selectedItemPosition==0)"video/avc" else "video/hevc",audio.isChecked,gain.progress/100f,recorded)
             if(preparingExport)return@setOnClickListener
             val engine=renderer?:return@setOnClickListener
             preparingExport=true;val token=++prepareToken
@@ -153,6 +154,64 @@ class MainActivity : Activity() {
     private var soundEnabled=true
     private var collapsed=false
     private var variant=0
+    private var shapeDesign=ShapeDesign()
+    private var designSummary:TextView?=null
+    private var shapeStudioRow:View?=null
+    private fun selectedVariant()=if(sceneId=="cube-continuum")shapeDesign.encode() else variant
+    private fun loadDesign(){
+        val prefs=getSharedPreferences("studio",MODE_PRIVATE)
+        variant=prefs.getInt("variant-"+sceneId,0).coerceIn(0,variants().lastIndex)
+        if(sceneId=="cube-continuum"){
+            shapeDesign=runCatching{ShapeDesign.decode(prefs.getInt("shape-design-v1",variant))}.getOrDefault(ShapeDesign(variant))
+            variant=shapeDesign.preset
+        }
+        refreshDesign()
+    }
+    private fun refreshDesign(){
+        designSummary?.text=if(sceneId=="cube-continuum"&&variant!=5)
+            variants()[variant]+" · "+ShapeDesign.materials[shapeDesign.material]+" · "+ShapeDesign.patterns[shapeDesign.pattern]
+            else "Design · "+variants()[variant]
+        shapeStudioRow?.visibility=if(sceneId=="cube-continuum")View.VISIBLE else View.GONE
+    }
+    private fun setDesign(index:Int){
+        if(ExportJobs.status.active||preparingExport)return
+        if(sceneId=="cube-continuum"){
+            val next=if(index==5||variant==5)ShapeDesign(index) else shapeDesign.copy(preset=index)
+            applyShapeDesign(next)
+        }else{
+            variant=index
+            getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("variant-"+sceneId,index).apply()
+            refreshDesign();send{it.setVariant(index)}
+        }
+    }
+    private fun applyShapeDesign(next:ShapeDesign){
+        if(sceneId!="cube-continuum"||ExportJobs.status.active||preparingExport)return
+        shapeDesign=next;variant=next.preset
+        getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("variant-"+sceneId,variant).putInt("shape-design-v1",next.encode()).apply()
+        refreshDesign();val encoded=next.encode();send{it.setVariant(encoded)}
+    }
+    private fun shapeStudio(){
+        if(sceneId!="cube-continuum"||ExportJobs.status.active||preparingExport)return
+        val current=if(variant==5)ShapeDesign() else shapeDesign
+        val shapeIndex=ShapeDesign.shapePresets.indexOf(current.preset).coerceAtLeast(0)
+        val container=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(8),dp(20),dp(8))}
+        fun pick(title:String,items:List<String>,index:Int):Spinner{
+            container.addView(label(title,13f,muted))
+            return Spinner(this).apply{adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,items);setSelection(index);container.addView(this)}
+        }
+        val shape=pick("Shape",ShapeDesign.shapeNames,shapeIndex)
+        val material=pick("Material shader",ShapeDesign.materials,current.material)
+        val pattern=pick("Surface pattern",ShapeDesign.patterns,current.pattern)
+        val direction=pick("Movement direction (world axes)",ShapeDesign.directions,current.movement)
+        val mode=pick("Simulation mode",listOf("Infinite nesting","Random finish evolution"),if(current.evolution)1 else 0)
+        container.addView(label("Random finish evolution changes material and pattern at each generation. Frosted is opaque; no transparent glass. Classic Loop remains in Choose design.",12f,muted))
+        AlertDialog.Builder(this).setTitle("Shape Studio").setView(ScrollView(this).apply{addView(container)})
+            .setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->
+                val i=shape.selectedItemPosition
+                val preset=if(i==0&&current.preset in 0..4)current.preset else ShapeDesign.shapePresets[i]
+                applyShapeDesign(ShapeDesign(preset,material.selectedItemPosition,pattern.selectedItemPosition,direction.selectedItemPosition,mode.selectedItemPosition==1))
+            }.show()
+    }
     private var volume=90
     private val squareVariants=listOf("Classic grid","Diamond mosaic","Radial bloom","Row cascade","Twist lattice")
     private val sceneIds=listOf("recursive-squares","multiplication-reactor","cube-continuum")
@@ -210,6 +269,21 @@ class MainActivity : Activity() {
             GestureAction.BACKGROUND->{val list=StudioLook.backgrounds;val i=list.indexOfFirst{it.second==look.background};applyLook(look.copy(background=list[if(i<0){if(direction>0)0 else list.lastIndex}else GesturePolicy.cycle(i,direction,list.size)].second))}
             GestureAction.MATERIAL->applyLook(look.copy(style=GesturePolicy.cycle(look.style,direction,StudioLook.styles.size)))
             GestureAction.BACKDROP->applyLook(look.copy(backdrop=GesturePolicy.cycle(look.backdrop,direction,StudioLook.backdrops.size)))
+            GestureAction.DESIGN->{if(ExportJobs.status.active||preparingExport)return false;setDesign(GesturePolicy.cycle(variant,direction,variants().size))}
+            GestureAction.SHAPE->{
+                if(sceneId!="cube-continuum"||ExportJobs.status.active||preparingExport)return false
+                val current=if(variant==5)ShapeDesign() else shapeDesign
+                val index=ShapeDesign.shapePresets.indexOf(current.preset).coerceAtLeast(0)
+                applyShapeDesign(current.copy(preset=ShapeDesign.shapePresets[GesturePolicy.cycle(index,direction,ShapeDesign.shapePresets.size)]))
+            }
+            GestureAction.PATTERN->{
+                if(sceneId!="cube-continuum"||variant==5||ExportJobs.status.active||preparingExport)return false
+                applyShapeDesign(shapeDesign.copy(pattern=GesturePolicy.cycle(shapeDesign.pattern,direction,ShapeDesign.patterns.size),evolution=false))
+            }
+            GestureAction.DIRECTION->{
+                if(sceneId!="cube-continuum"||variant==5||ExportJobs.status.active||preparingExport)return false
+                applyShapeDesign(shapeDesign.copy(movement=GesturePolicy.cycle(shapeDesign.movement,direction,ShapeDesign.directions.size)))
+            }
         }
         return true
     }
@@ -339,7 +413,7 @@ class MainActivity : Activity() {
         StudioRuntime.initialize(this,sceneId)
         val runtime=StudioRuntime.state()
         sceneId=runtime.id;playing=runtime.playing
-        variant=prefs.getInt("variant-"+sceneId,0).coerceIn(0,variants().lastIndex);volume=prefs.getInt("sound-volume",90).coerceIn(0,100);StudioRuntime.setVolume(volume/100f)
+        loadDesign();volume=prefs.getInt("sound-volume",90).coerceIn(0,100);StudioRuntime.setVolume(volume/100f)
         haptics=prefs.getBoolean("haptics",true);soundEnabled=prefs.getBoolean("sound",true);StudioRuntime.setSound(soundEnabled)
         val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL; background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xff0b1220.toInt(),0xff111e35.toInt()));setPadding(dp(16),dp(10),dp(16),dp(10))}
         if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener{v,i->val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout());val hide=collapsed||pipMode;if(hide)v.setPadding(0,0,0,0) else v.setPadding(b.left+dp(12),b.top+dp(6),b.right+dp(12),b.bottom+dp(6));i}
@@ -348,7 +422,7 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(sceneNames[sceneIndex()],21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B16",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B17",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(sceneCategories[sceneIndex()],10f,accent,true);info.addView(category);root.addView(info)
@@ -363,7 +437,7 @@ class MainActivity : Activity() {
             val engine=SquaresRenderer(sceneId){id,metric,report->runOnUiThread{if(!isDestroyed&&id==sceneId){state.text=metric;gpu.text=report;liveLayers?.setCounter(metric)}}}
             renderer=engine;surface=view
             view.setEGLContextClientVersion(3);view.setEGLConfigChooser(8,8,8,8,16,0);view.setPreserveEGLContextOnPause(false);view.setRenderer(engine)
-            preview.addView(view,FrameLayout.LayoutParams(-1,-1));val initialVariant=variant;send{it.setLook(look);it.setVariant(initialVariant)}
+            preview.addView(view,FrameLayout.LayoutParams(-1,-1));val initialVariant=selectedVariant();send{it.setLook(look);it.setVariant(initialVariant)}
         }else preview.addView(label("OpenGL ES 3.0 unavailable. Diagnostics remain available.",16f))
         frozenView=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP;visibility=View.GONE;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
         preview.addView(frozenView,FrameLayout.LayoutParams(-1,-1))
@@ -446,9 +520,12 @@ class MainActivity : Activity() {
             send{it.setDepth(p)};parameterLabel(p)
         }
         slider("Speed "+runtime.speed+"×",7,(runtime.speed*4).toInt()-1,false){p->val speed=(p+1)*0.25;send{it.setSpeed(speed)};"Speed "+speed+"×"}
-        val variantLabel=label("Design · "+variants()[variant],13f,muted);current.addView(variantLabel)
+        designSummary=label("",13f,muted);current.addView(checkNotNull(designSummary))
         val variantRow=row()
-        action(variantRow,"Choose design"){choose("Concept designs",variants(),variant){i->variant=i;prefs.edit().putInt("variant-"+sceneId,i).apply();variantLabel.text="Design · "+variants()[i];send{it.setVariant(i)}}}
+        action(variantRow,"Choose design"){choose("Concept designs",variants(),variant){i->setDesign(i)}}
+        val studioRow=row();shapeStudioRow=studioRow
+        action(studioRow,"Shape Studio · Customize"){shapeStudio()}
+        refreshDesign()
         library.setOnClickListener{
             choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum"),sceneIndex()){i->
                 val id=sceneIds[i]
@@ -461,7 +538,7 @@ class MainActivity : Activity() {
                     parameterBar?.max=parameterMax();parameterBar?.progress=p;parameterText?.text=parameterLabel(p)
                     parameterBar?.contentDescription=when(i){0->"Maximum subdivision depth";1->"Particle limit";else->"Fit hold duration"}
                     speedBar?.progress=3;speedText?.text="Speed 1.0×"
-                    variant=prefs.getInt("variant-"+id,0).coerceIn(0,variants().lastIndex);val v=variant;variantLabel.text="Design · "+variants()[v]
+                    loadDesign();val v=selectedVariant()
                     send{it.select(id);it.setVariant(v)}
                     textLayers.load(id)
                 }

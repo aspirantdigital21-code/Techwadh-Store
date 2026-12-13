@@ -10,6 +10,7 @@ object StudioRuntime {
     private var visible=false
     private var exporting=false
     private var background=false
+    private var labAudio=false
     private var sound:StudioSound?=null
     private var lastDepth=-1
     private var lastHits=-1L
@@ -30,7 +31,8 @@ object StudioRuntime {
     @Synchronized fun setSound(value:Boolean){sound?.enabled=value;LiveCapture.setEnabled(value);updateAudio()}
     @Synchronized fun setVolume(value:Float){sound?.volume=value.coerceIn(0f,1f);LiveCapture.setGain(value)}
     @Synchronized fun variant(value:Int){session?.variant(value);clearEvents()}
-    private fun updateAudio(){sound?.active=!exporting&&(visible||background)}
+    @Synchronized fun setLabAudio(value:Boolean){labAudio=value;updateAudio()}
+    private fun updateAudio(){sound?.active=!labAudio&&!exporting&&(visible||background)}
     @Synchronized fun play(value:Boolean){session?.playing=value;if(!value)sound?.silenceRail()}
     @Synchronized fun speed(value:Double){session?.speed=value}
     @Synchronized fun parameter(value:Int){session?.parameter(value);parameter=value;clearEvents()}

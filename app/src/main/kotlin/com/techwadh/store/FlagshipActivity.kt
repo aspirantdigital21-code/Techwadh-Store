@@ -2,6 +2,12 @@ package com.techwadh.store
 
 import android.app.Activity
 import android.os.Bundle
+import android.os.Build
+import android.view.WindowInsets
+import android.widget.ProgressBar
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import com.techwadh.engine.FlagshipCamera
 import android.view.Choreographer
 import android.view.Surface
 import android.view.SurfaceView
@@ -26,6 +32,15 @@ import kotlin.math.*
 class FlagshipActivity:Activity(){
     private lateinit var surface:SurfaceView
     private lateinit var status:TextView
+    private lateinit var title:TextView
+    private lateinit var progress:ProgressBar
+    private lateinit var playControl:Button
+    private lateinit var cameraControl:Button
+    private lateinit var soundControl:Button
+    private var showDiagnostics=false
+    private var currentFps=0.0
+    private var effectStream=0;private var bellStream=0
+    private var soundError:String?=null
     private var engine:Engine?=null
     private var renderer:Renderer?=null
     private var scene:Scene?=null
@@ -58,22 +73,62 @@ class FlagshipActivity:Activity(){
             choreographer.postFrameCallback(this)
         }
     }
+    private fun dp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
+    private fun panel(color:Int,radius:Int)=GradientDrawable().apply{setColor(color);cornerRadius=dp(radius).toFloat()}
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
-        val layout=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(0xff101a28.toInt());setPadding(8,24,8,12)}
-        status=TextView(this).apply{text="Filament · loading original journey";setTextColor(Color.WHITE);textSize=15f;setPadding(8,8,8,8)}
-        layout.addView(status)
+        volumeControlStream=AudioManager.STREAM_MUSIC
+        window.statusBarColor=0xff101a28.toInt();window.navigationBarColor=0xff101a28.toInt()
+        if(Build.VERSION.SDK_INT>=30)window.setDecorFitsSystemWindows(false)
+        else window.decorView.systemUiVisibility=0
+        val layout=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(0xff101a28.toInt())}
+        if(Build.VERSION.SDK_INT>=30)layout.setOnApplyWindowInsetsListener{v,i->
+            val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(b.left+dp(8),b.top+dp(6),b.right+dp(8),b.bottom+dp(8));i
+        }else layout.setPadding(dp(8),dp(8),dp(8),dp(8))
+        title=TextView(this).apply{text="Railway Journey Lab";setTextColor(0xffe8f4f4.toInt());textSize=18f;setPadding(dp(4),dp(3),dp(4),dp(2))}
+        status=TextView(this).apply{text="Loading Filament…";setTextColor(0xff94b7c1.toInt());textSize=12f;setPadding(dp(4),0,dp(4),dp(5))}
+        layout.addView(title);layout.addView(status)
         surface=SurfaceView(this);layout.addView(surface,LinearLayout.LayoutParams(-1,0,1f))
-        fun controls(vararg pairs:Pair<String,()->Unit>){
-            val row=LinearLayout(this)
-            for((label,action) in pairs)row.addView(Button(this).apply{text=label;setOnClickListener{action()}},LinearLayout.LayoutParams(0,-2,1f))
-            layout.addView(row)
+        progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=3900;progressTintList=ColorStateList.valueOf(0xff64dfc9.toInt())}
+        layout.addView(progress,LinearLayout.LayoutParams(-1,dp(6)))
+        fun row()=LinearLayout(this).apply{layout.addView(this,LinearLayout.LayoutParams(-1,-2))}
+        fun button(row:LinearLayout,label:String,primary:Boolean=false,action:()->Unit):Button{
+            return Button(this).apply{
+                text=label;isAllCaps=false;textSize=13f;minHeight=0;minimumHeight=0
+                setTextColor(if(primary)0xff092522.toInt()else 0xffe7eff6.toInt())
+                background=panel(if(primary)0xff64dfc9.toInt()else 0xff24364b.toInt(),10)
+                setPadding(dp(4),0,dp(4),0);setOnClickListener{action()}
+                row.addView(this,LinearLayout.LayoutParams(0,dp(45),1f).apply{setMargins(dp(3),dp(4),dp(3),dp(2))})
+            }
         }
-        controls("Play / pause" to {running=!running},"Restart" to {time=0.0;departure=false;arrival=false;running=true},"Horn" to {sound(horn)})
-        controls("Camera" to {mode=(mode+1)%4},"Sound" to {muted=!muted;if(muted)stopRolling()},"Back" to {finish()})
-        setContentView(layout)
-        try{initialize();initialized=true;initAudio()}catch(t:Exception){status.text="Filament initialization failed: "+t.message;running=false}
+        val first=row()
+        playControl=button(first,"Pause",true){running=!running;if(!running)stopRolling();refreshControls()}
+        button(first,"Restart"){time=0.0;departure=false;arrival=false;running=true;stopAllAudio();refreshControls()}
+        button(first,"Horn"){if(muted){soundError="Sound is muted"}else if(!sound(horn)){soundError="Horn not ready / no audio focus"}}
+        val second=row()
+        cameraControl=button(second,"Director"){mode=(mode+1)%FlagshipCamera.names.size;refreshControls()}
+        soundControl=button(second,"Sound on"){muted=!muted;if(muted)stopAllAudio()else acquireFocus();refreshControls()}
+        button(second,"Back"){finish()}
+        val third=row()
+        button(third,"Info / diagnostics"){showDiagnostics=!showDiagnostics;updateHeader()}
+        setContentView(layout);layout.requestApplyInsets()
+        try{initialize();initialized=true;initAudio();refreshControls()}catch(t:Exception){status.text="Initialization failed: "+t.message;running=false}
         catch(t:LinkageError){status.text="Filament native library unavailable: "+t.message;running=false}
+    }
+    private fun refreshControls(){
+        playControl.text=if(running)"Pause" else "Play"
+        cameraControl.text=FlagshipCamera.names[mode]
+        soundControl.text=if(muted)"Sound off" else "Sound on"
+    }
+    private fun updateHeader(){
+        if(!initialized)return
+        val q=FlagshipJourney.sample(time)
+        title.text=q.phase
+        val clock=String.format(java.util.Locale.US,"%.1f / %.0fs",time,FlagshipJourney.DURATION)
+        status.text=if(showDiagnostics)"Filament · OpenGL · "+String.format(java.util.Locale.US,"%.0f rendered FPS",currentFps)+" · "+clock+"\nAudio: "+(if(muted)"muted" else if(focus)"focus granted" else "no focus")+" · "+ready.size+"/3 samples"+(soundError?.let{" · "+it}?:"") else clock+" · "+FlagshipCamera.names[mode]+(if(muted)" · Muted"else if(!focus)" · Audio unavailable"else "")
+        progress.progress=(time*100).toInt()
     }
     private fun initialize(){
         Gltfio.init()
@@ -112,20 +167,46 @@ class FlagshipActivity:Activity(){
     }
     private fun initAudio(){
         val attrs=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
-        val p=SoundPool.Builder().setMaxStreams(2).setAudioAttributes(attrs).build();pool=p
-        p.setOnLoadCompleteListener{_,id,result->if(result==0)ready.add(id)}
-        fun load(name:String):Int{val f=java.io.File(cacheDir,"flagship-v1-"+name+".wav");assets.open(name+".wav").use{input->f.outputStream().use{input.copyTo(it)}};return p.load(f.absolutePath,1)}
+        val p=SoundPool.Builder().setMaxStreams(3).setAudioAttributes(attrs).build();pool=p
+        p.setOnLoadCompleteListener{_,id,result->if(result==0)ready.add(id)else soundError="Sample load failed: "+result}
+        fun load(name:String):Int{val f=java.io.File(cacheDir,"flagship-v2-"+name+".wav");assets.open(name+".wav").use{input->f.outputStream().use{input.copyTo(it)}};return p.load(f.absolutePath,1)}
         horn=load("horn");bell=load("bell");rolling=load("rolling")
-        request=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attrs).setOnAudioFocusChangeListener{change->focus=change==AudioManager.AUDIOFOCUS_GAIN;if(!focus){stopRolling();p.autoPause()}}.build()
+        request=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attrs)
+            .setOnAudioFocusChangeListener{change->
+                focus=change==AudioManager.AUDIOFOCUS_GAIN
+                if(!focus)stopAllAudio()else soundError=null
+            }.build()
     }
-    private fun sound(id:Int){if(focus&&!muted&&id in ready)pool?.play(id,.7f,.7f,1,0,1f)}
+    private fun acquireFocus(){
+        if(muted||focus)return
+        request?.let{focus=audio.requestAudioFocus(it)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED}
+        soundError=if(focus)null else "Audio focus denied"
+    }
+    private fun sound(id:Int):Boolean{
+        if(!focus||muted||id !in ready)return false
+        val p=pool?:return false
+        if(id==bell){
+            if(bellStream!=0)p.stop(bellStream)
+            bellStream=p.play(id,.64f,.64f,3,0,1f);return bellStream!=0
+        }
+        if(effectStream!=0)p.stop(effectStream)
+        effectStream=p.play(id,.78f,.78f,3,0,1f)
+        if(effectStream!=0)soundError=null
+        return effectStream!=0
+    }
     private fun stopRolling(){if(rollStream!=0){pool?.stop(rollStream);rollStream=0}}
+    private fun stopAllAudio(){
+        stopRolling()
+        if(effectStream!=0)pool?.stop(effectStream)
+        if(bellStream!=0)pool?.stop(bellStream)
+        effectStream=0;bellStream=0
+    }
     private fun roll(speed:Double){
         if(!focus||muted||!running||speed<.05){stopRolling();return}
         if(rolling !in ready)return
-        val gain=(.28*speed/5.2).toFloat().coerceIn(0f,.32f)
-        val rate=(.65+speed*.07).toFloat().coerceIn(.5f,2f)
-        if(rollStream==0)rollStream=pool?.play(rolling,gain,gain,0,-1,rate)?:0
+        val gain=(.39*speed/5.2).toFloat().coerceIn(0f,.40f)
+        val rate=(.70+speed*.057).toFloat().coerceIn(.5f,2f)
+        if(rollStream==0)rollStream=pool?.play(rolling,gain,gain,2,-1,rate)?:0
         else{pool?.setVolume(rollStream,gain,gain);pool?.setRate(rollStream,rate)}
     }
     private fun tick(now:Long){
@@ -134,8 +215,9 @@ class FlagshipActivity:Activity(){
         if(running)time=(time+dt).coerceAtMost(FlagshipJourney.DURATION)
         val q=FlagshipJourney.sample(time)
         roll(q.speed)
-        if(time>=2.75&&!departure){sound(horn);departure=true}
-        if(time>=FlagshipJourney.DURATION&&!arrival){sound(bell);arrival=true}
+        if(time>=2.75&&!departure){if(time>4.5||muted||sound(horn))departure=true}
+        if(time>=FlagshipJourney.DURATION&&!arrival){if(muted||sound(bell))arrival=true}
+        if(time>=FlagshipJourney.DURATION&&running){running=false;refreshControls()}
         for(i in cars.indices){
             val z=q.z-i*4.15;val y=FlagshipJourney.elevation(z)
             val slope=atan2(FlagshipJourney.elevation(z+.1)-FlagshipJourney.elevation(z-.1),.2)
@@ -158,22 +240,20 @@ class FlagshipActivity:Activity(){
             if(below){sky?.setColor(.035f,.22f,.32f,1f);e.lightManager.setIntensity(e.lightManager.getInstance(sun),26000f);e.lightManager.setColor(e.lightManager.getInstance(sun),.38f,.76f,1f)}
             else{sky?.setColor(.28f,.49f,.72f,1f);e.lightManager.setIntensity(e.lightManager.getInstance(sun),85000f);e.lightManager.setColor(e.lightManager.getInstance(sun),1f,.94f,.83f)}
         }
-        val shot=if(mode==0){if(z>112)1 else (floor(time/8).toInt()%3)+1}else mode
-        when(shot){
-            1->c.lookAt(8.5,y+4.0,z+9,0.0,y+.9,z-3,0.0,1.0,0.0)
-            2->c.lookAt(-13.0,y+11.0,z-6,0.0,y+.9,z-2,0.0,1.0,0.0)
-            else->c.lookAt(0.0,y+1.8,z+2.1,0.0,FlagshipJourney.elevation(z+20)+1.5,z+20,0.0,1.0,0.0)
-        }
+        val shot=FlagshipCamera.shot(z,mode,aspect)
+        c.lookAt(shot.eye.x,shot.eye.y,shot.eye.z,shot.target.x,shot.target.y,shot.target.z,0.0,1.0,0.0)
         val sc=swap
         if(sc!=null&&helper?.isReadyToRender==true&&r.beginFrame(sc,now)){r.render(v);r.endFrame();frames++}
         if(statStart==0L)statStart=now
         if(now-statStart>1_000_000_000L){
-            val fps=frames*1e9/(now-statStart);frames=0;statStart=now
-            status.text="FILAMENT · OpenGL · "+q.phase+"\n"+String.format(java.util.Locale.US,"%.0f rendered FPS · %.1f / %.0fs · %s",fps,time,FlagshipJourney.DURATION,listOf("Director","Hero","Aerial","POV")[mode])
+            currentFps=frames*1e9/(now-statStart);frames=0;statStart=now
+            updateHeader()
         }
     }
-    override fun onResume(){super.onResume();last=0L;statStart=0L;frames=0;active=initialized;request?.let{focus=audio.requestAudioFocus(it)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED};if(active)choreographer.postFrameCallback(callback)}
-    override fun onPause(){active=false;choreographer.removeFrameCallback(callback);stopRolling();pool?.autoPause();request?.let{audio.abandonAudioFocusRequest(it)};focus=false;super.onPause()}
+    override fun onStart(){super.onStart();StudioRuntime.setLabAudio(true)}
+    override fun onResume(){super.onResume();last=0L;statStart=0L;frames=0;active=initialized;acquireFocus();if(active)choreographer.postFrameCallback(callback)}
+    override fun onPause(){active=false;choreographer.removeFrameCallback(callback);stopAllAudio();request?.let{audio.abandonAudioFocusRequest(it)};focus=false;super.onPause()}
+    override fun onStop(){StudioRuntime.setLabAudio(false);super.onStop()}
     override fun onDestroy(){
         active=false;choreographer.removeFrameCallback(callback);pool?.release();pool=null
         val e=engine

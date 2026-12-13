@@ -21,6 +21,7 @@ class DominoJourney(val design:DominoDesign,val count:Int){
     private val resolution=20
     private val xs=DoubleArray((end+152)*resolution+1)
     private val zs=DoubleArray(xs.size)
+    private val tilts=DoubleArray(xs.size)
     private fun heading(q:Double)=when(design.path){
         0->.22*q
         1->.82*sin(q*.20)-.06*q
@@ -39,6 +40,20 @@ class DominoJourney(val design:DominoDesign,val count:Int){
         val zero=(-tableStart*resolution).toInt()
         val x=xs[zero];val z=zs[zero]
         for(i in xs.indices){xs[i]-=x;zs[i]-=z}
+        // Limit each tilt by the following taller slab's supporting plane in
+        // the local tangent section, including finite body thickness. This is
+        // a constrained contact approximation, not a free-body solver.
+        for(i in xs.indices.reversed()){
+            val q=tableStart+i.toDouble()/resolution
+            val desired=limit*smooth((2.6-q)/5.4)
+            val j=i+resolution
+            if(j>=xs.size){tilts[i]=desired;continue}
+            val beta=tilts[j];val size=exp(g*q);val next=size*exp(g)
+            val gap=hypot(xs[j]-xs[i],zs[j]-zs[i])
+            val clearance=(gap*cos(beta)-thickness*(size+next)*.5)/size
+            val stop=(beta+asin(clearance.coerceIn(-.98,.98))).coerceAtLeast(0.0)
+            tilts[i]=min(desired,stop)
+        }
     }
     private fun smooth(x:Double):Double{val t=x.coerceIn(0.0,1.0);return t*t*(3-2*t)}
     private fun point(q:Double,fade:Boolean):DominoPiece{
@@ -52,8 +67,9 @@ class DominoJourney(val design:DominoDesign,val count:Int){
     private fun angle(q:Double):Double{
         // Negative rotation around the transverse axis tips toward the next
         // larger neighbor while keeping the colored back facing upward.
-        val u=smooth((2.6-q)/5.4)
-        return -limit*u
+        val k=((q-tableStart)*resolution).coerceIn(0.0,tilts.lastIndex.toDouble()-1e-7)
+        val i=floor(k).toInt();val u=k-i
+        return -(tilts[i]+(tilts[i+1]-tilts[i])*u)
     }
     private fun phase(seconds:Double):Double{
         val t=(seconds%PERIOD)/STEP

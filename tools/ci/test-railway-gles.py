@@ -437,7 +437,22 @@ for mode in range(4):
     assert max(pix[:3])>20,(mode,list(pix))
     dpixels.append(bytes(pix))
 assert len(set(dpixels))>=3
-print("PASS: domino product shaders render all four passes")
+print("PASS: legacy domino product shaders render all four passes")
+# Test revised product shader, floor and color bleed branches as well.
+bind(G,"glUniform1i",None,I,I)(loc(domino,b"uRevision"),2)
+revised=[]
+for mode in range(5):
+    bind(G,"glUniform1i",None,I,I)(loc(domino,b"uPass"),mode)
+    bind(G,"glClear",None,U)(0x4000)
+    bind(G,"glDrawArrays",None,U,I,I)(4,0,3)
+    pix=(C.c_ubyte*4)()
+    bind(G,"glReadPixels",None,I,I,I,I,U,U,P)(8,8,1,1,0x1908,0x1401,pix)
+    assert bind(G,"glGetError",U)()==0
+    assert max(pix[:3])>20,(mode,list(pix))
+    revised.append(bytes(pix))
+assert len(set(revised))>=3
+assert revised[2]!=dpixels[2],("Expected changed floor opacity",list(revised[2]))
+print("PASS: revised domino lighting, mirror, floor, shadow and color bleed branches")
 bind(E,"eglMakeCurrent",U,P,P,P,P)(display,None,None,None)
 bind(E,"eglDestroyContext",U,P,P)(display,ctx)
 bind(E,"eglDestroySurface",U,P,P)(display,surface)

@@ -11,6 +11,10 @@ object ContinuumModes {
         val d=ShapeDesign.decode(variant);val dwell=CubeContinuum.dwells[dwellIndex]
         val f=ShapeNesting.frame(if(d.mode==3)-time else time,variant,dwell,true)
         val normal=if(d.mode==3)f.copy(rolls=-f.rolls,fits=-f.fits) else f
+        if(d.mode==2){
+            val pieces=(0..3).count{fusionLift(f,it)<=1e-8}
+            return normal.copy(rolls=f.stage*4+pieces,targetX=dwellIndex)
+        }
         return normal.copy(targetX=dwellIndex)
     }
     fun time(f:CubeFrame):Double{
@@ -29,6 +33,12 @@ object ContinuumModes {
         val other=d.copy(preset=ShapeDesign.shapePresets[(index+3)%9],mode=0,movement=0)
         return frame(time(f)*0.79+0.91,other.encode(),f.targetX.coerceIn(0,4))
     }
+    fun fusionCamera(f:CubeFrame,aspect:Double):NestedCinema.Camera{
+        val start=max(9.0,6.2/aspect)
+        val q=if(f.phase=="Zoom")NestedCube.smooth(f.local.toDouble())else 0.0
+        val dist=start*NestedCube.RATIO.toDouble().pow(q)
+        return NestedCinema.Camera(NestedCinema.V(0.0,0.0,0.0),0.24,dist)
+    }
     // Four disjoint radial sectors descend vertically in a staggered but overlapping
     // sequence. They share boundaries only, so insertion does not overlap volumes.
     fun fusionLift(f:CubeFrame,part:Int):Double{
@@ -39,7 +49,7 @@ object ContinuumModes {
             "Fit"->0.70+0.30*f.local
             else->1.0
         }
-        val q=((p-part*0.075)/(1.0-part*0.075)).coerceIn(0.0,1.0)
+        val q=((p-part*0.09)/0.73).coerceIn(0.0,1.0)
         return h*2.4*(1-ShapeNesting.seatEase(q,0.85))
     }
 }

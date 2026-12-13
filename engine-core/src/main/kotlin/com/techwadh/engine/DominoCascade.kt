@@ -175,5 +175,15 @@ object DominoAudio{
         val i=(t*RATE).toInt();val n=((i*1664525+1013904223) ushr 16)/32767.5-1.0
         return ((.58*sin(2*PI*f*t)+.23*sin(2*PI*f*2.37*t)+.15*n*exp(-t*90))*env*28000).toInt()
     }
-    fun pcm(tone:Int)=ShortArray((RATE*DURATION).toInt()){sample(it.toDouble()/RATE,tone).toShort()}
+    fun duration(version:Int)=if(version==2).46 else DURATION
+    fun sample(t:Double,tone:Int,version:Int):Int{
+        if(version==1)return sample(t,tone)
+        if(t<0||t>=.46)return 0
+        val f=240.0*1.24.pow(tone.coerceIn(0,4))
+        val env=min(1.0,t/.004)*exp(-t*7.8)*min(1.0,(.46-t)/.025)
+        val click=sample(t,tone)*.36+sample(t-.105,(tone+1).coerceAtMost(4))*.18
+        val resonance=(sin(2*PI*f*t)*.45+sin(2*PI*f*2.03*t)*.16)*env*12500
+        return (click+resonance).toInt().coerceIn(-28000,28000)
+    }
+    fun pcm(tone:Int,version:Int=1)=ShortArray((RATE*duration(version)).toInt()){sample(it.toDouble()/RATE,tone,version).toShort()}
 }

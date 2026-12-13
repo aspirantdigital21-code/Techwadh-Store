@@ -45,7 +45,7 @@ class DominoJourney(val design:DominoDesign,val count:Int){
         val k=((q-tableStart)*resolution).coerceIn(0.0,xs.lastIndex.toDouble()-1e-7)
         val i=floor(k).toInt();val u=k-i
         // A tiny taper at the remote finite window boundary prevents entry pops.
-        val weight=if(fade)smooth((q-begin+1)/4)*smooth((end-q)/4)else 1.0
+        val weight=if(fade)smooth((q-begin+1)/4)*smooth((end-1-q)/4)else 1.0
         return DominoPiece(xs[i]+(xs[i+1]-xs[i])*u,zs[i]+(zs[i+1]-zs[i])*u,
             exp(g*q)*max(weight,.00001),heading(q)+PI)
     }

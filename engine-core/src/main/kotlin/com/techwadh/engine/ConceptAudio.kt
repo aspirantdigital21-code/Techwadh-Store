@@ -34,7 +34,8 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
     private val music=ArrayList<Pair<Int,Float>>()
     private data class StackCue(val start:Int,val kind:Int,val gain:Float)
     private val stackCues=ArrayList<StackCue>()
-    private val dominoCues=ArrayList<StackCue>()
+    private data class DominoCue(val start:Int,val kind:Int,val gain:Float,val version:Int)
+    private val dominoCues=ArrayList<DominoCue>()
     private var dominoLastNs=-100_000_000L
     private var stackEvents:LongArray?=null
     private var stackLastNs=-100_000_000L
@@ -54,7 +55,7 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
             is DominoFrame->{
                 if(lastHits>=0&&frame.impacts>lastHits&&ns-dominoLastNs>=30_000_000L){
                     dominoLastNs=ns;events++
-                    if(frameGain>0)dominoCues.add(StackCue((ns*sampleRate/1_000_000_000L).toInt(),frame.tone,frameGain))
+                    if(frameGain>0)dominoCues.add(DominoCue((ns*sampleRate/1_000_000_000L).toInt(),frame.tone,frameGain,frame.version))
                 }
                 lastHits=frame.impacts
             }
@@ -142,8 +143,8 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
         var dl=0;var dh=dominoCues.size
         while(dl<dh){val m=(dl+dh)/2;if(dominoCues[m].start<offset-sampleRate/2)dl=m+1 else dh=m}
         for(k in dl until dominoCues.size){val q=dominoCues[k];if(q.start>=offset+count)break
-            val end=q.start+(DominoAudio.DURATION*sampleRate).toInt()
-            for(i in maxOf(offset,q.start) until minOf(offset+count,end))mix[i-offset]+=(DominoAudio.sample((i-q.start).toDouble()/sampleRate,q.kind)*q.gain).toInt()
+            val end=q.start+(DominoAudio.duration(q.version)*sampleRate).toInt()
+            for(i in maxOf(offset,q.start) until minOf(offset+count,end))mix[i-offset]+=(DominoAudio.sample((i-q.start).toDouble()/sampleRate,q.kind,q.version)*q.gain).toInt()
         }
         return ShortArray(count){mix[it].coerceIn(-32767,32767).toShort()}
     }

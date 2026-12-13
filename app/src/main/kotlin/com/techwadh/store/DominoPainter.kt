@@ -4,6 +4,7 @@ import android.opengl.GLES30 as G
 import android.opengl.Matrix
 import com.techwadh.engine.DominoFrame
 import com.techwadh.engine.DominoLayout
+import com.techwadh.engine.DominoJourney
 import com.techwadh.engine.DominoDesign
 import com.techwadh.engine.RailVec as V
 import java.nio.ByteBuffer
@@ -53,6 +54,11 @@ class DominoPainter:AutoCloseable{
     private val batches=Array(8){Batch()}
     private val reflectionBatches=Array(8){Batch()}
     private var layout:DominoLayout?=null
+    private var journey:DominoJourney?=null
+    private var revision=0
+    private var revisionLoc=-1
+    private val glow=Batch()
+    private val plane=Batch()
     private var key=-1;private var count=-1
     private fun rgb(r:Int,g:Int,b:Int)=Color.rgb(r.coerceIn(0,255),g.coerceIn(0,255),b.coerceIn(0,255))
     private fun mix(a:Int,b:Int,t:Double)=rgb((Color.red(a)*(1-t)+Color.red(b)*t).toInt(),(Color.green(a)*(1-t)+Color.green(b)*t).toInt(),(Color.blue(a)*(1-t)+Color.blue(b)*t).toInt())
@@ -68,7 +74,7 @@ class DominoPainter:AutoCloseable{
         program=G.glCreateProgram();G.glAttachShader(program,vs);G.glAttachShader(program,fs);G.glLinkProgram(program);G.glDeleteShader(vs);G.glDeleteShader(fs)
         val n=IntArray(1);G.glGetProgramiv(program,G.GL_LINK_STATUS,n,0);check(n[0]!=0){G.glGetProgramInfoLog(program)}
         vpLoc=G.glGetUniformLocation(program,"uVP");eyeLoc=G.glGetUniformLocation(program,"uEye");styleLoc=G.glGetUniformLocation(program,"uStyle")
-        passLoc=G.glGetUniformLocation(program,"uPass");floorLoc=G.glGetUniformLocation(program,"uFloor")
+        passLoc=G.glGetUniformLocation(program,"uPass");floorLoc=G.glGetUniformLocation(program,"uFloor");revisionLoc=G.glGetUniformLocation(program,"uRevision")
         for(i in meshes.indices){meshes[i]=mesh(i);G.glGenBuffers(1,n,0);check(n[0]!=0);streams[i]=Stream(n[0])}
     }
     // 0 rounded phone, 1 tile, 2 ingot, 3 slab, 4 crystal, 5 metal,
@@ -146,8 +152,14 @@ class DominoPainter:AutoCloseable{
     private fun drawBatch(i:Int,b:Batch){val s=checkNotNull(streams[i]);s.upload(b,G.GL_STREAM_DRAW);draw(checkNotNull(meshes[i]),s)}
     fun draw(f:DominoFrame,width:Int,height:Int,look:StudioLook){
         val d=f.design
-        if(layout==null||key!=f.variant||count!=f.parameter){layout=DominoLayout(d,DominoDesign.counts[f.parameter]);key=f.variant;count=f.parameter}
-        val l=checkNotNull(layout);val cam=l.view(f.seconds);val poses=l.poses(f.seconds)
+        if(key!=f.variant||count!=f.parameter||revision!=f.version){
+            val n=DominoDesign.counts[f.parameter]
+            if(f.version==2&&d.mode==0){journey=DominoJourney(d,n);layout=null}else{layout=DominoLayout(d,n,f.version);journey=null}
+            key=f.variant;count=f.parameter;revision=f.version
+        }
+        val cam=journey?.view(f.seconds)?:checkNotNull(layout).view(f.seconds)
+        val poses=journey?.poses(f.seconds)?:checkNotNull(layout).poses(f.seconds)
+        glow.clear();plane.clear()
         for(b in batches)b.clear();for(b in reflectionBatches)b.clear()
         val bg=studioColor(look)
         val aspect=width.toDouble()/height.coerceAtLeast(1)
@@ -174,15 +186,18 @@ class DominoPainter:AutoCloseable{
             val w=widthRatio*size;val depth=thickness*size
             val pivot=base+Y*(depth*.5*abs(sin(angle))+.001*size)
             fun local(a:Double,b:Double,c:Double)=pivot+x*(a*size)+up*(b*size)+normal*(c*size)
-            val c=color(i,poses.size,look,d)
+            val c=if(pose.colorIndex<0)color(i,poses.size,look,d)else if(d.palette==1)mix(look.first,look.second,(1-cos(2*PI*pose.colorIndex/DominoJourney.COLORS))*.5)else {
+                Color.colorToHSV(look.first,hsv);hsv[0]=(hsv[0]+pose.colorIndex*20f)%360f;hsv[1]=.84f;hsv[2]=.98f;Color.HSVToColor(hsv)
+            }
             val body=when(d.model){2->mix(c,rgb(230,176,65),.8);3->mix(c,rgb(194,227,239),.45);5->mix(c,rgb(181,196,213),.52);else->c}
             item(d.model,local(0.0,.5,0.0),x*w,up*size,normal*depth,body)
             // Add separately instanced camera rim, glass, camera island and front
             // panel. Only use fine detail when projected object can resolve it.
             val px=size/span*width
-            if(d.model==0&&px>12){
+            if(d.model==0&&px>(if(f.version==2)6 else 12)){
+                if(f.version==2)item(0,local(0.0,.5,0.0),x*(w*1.014),up*(size*1.002),normal*(size*.086),mix(body,rgb(225,232,240),.22))
                 item(0,local(0.0,.5,-.043),x*(w*.94),up*(size*.965),normal*(size*.015),rgb(19,29,45))
-                item(0,local(0.0,.5,.045),x*(w*.93),up*(size*.962),normal*(size*.015),mix(body,rgb(255,255,255),.12))
+                item(0,local(0.0,.5,.045),x*(w*.93),up*(size*.962),normal*(size*.015),mix(body,rgb(255,255,255),if(f.version==2).055 else .12))
                 item(0,local(-.105,.825,.065),x*(size*.235),up*(size*.245),normal*(size*.034),mix(body,rgb(215,222,232),.25))
                 for((lx,ly) in listOf(-.16 to .89,-.052 to .83,-.16 to .77)){
                     item(6,local(lx,ly,.09),x*(size*.103),up*(size*.103),normal*(size*.029),rgb(179,190,205))
@@ -200,20 +215,22 @@ class DominoPainter:AutoCloseable{
             }
             // Shadow footprint tracks fallen pose; shader attenuates a radial quad.
             batches[7].add(base+forward*(sin(angle)*size*.40)+Y*.002,x*(w*2.0),Y,forward*(depth*2.0+size*abs(sin(angle))+.10*size),rgb(21,30,48))
+            if(f.version==2)glow.add(base+forward*(sin(angle)*size*.45)+Y*.0015,x*(w*3.0),Y,forward*(size*.95+depth),body)
         }
         G.glEnable(G.GL_DEPTH_TEST);G.glDepthMask(true);G.glDisable(G.GL_CULL_FACE);G.glClearDepthf(1f)
         G.glClearColor(Color.red(bg)/255f,Color.green(bg)/255f,Color.blue(bg)/255f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT or G.GL_DEPTH_BUFFER_BIT)
         G.glUseProgram(program);G.glUniformMatrix4fv(vpLoc,1,false,vp,0);G.glUniform3f(eyeLoc,eye.x.toFloat(),eye.y.toFloat(),eye.z.toFloat())
-        G.glUniform1f(floorLoc,floor.toFloat());G.glUniform1i(styleLoc,look.style)
+        G.glUniform1f(floorLoc,floor.toFloat());G.glUniform1i(styleLoc,look.style);G.glUniform1i(revisionLoc,f.version)
         // Reflection below the plane is rendered first. The floor is composited
         // over it, then opaque models are depth-tested above the plane.
         G.glUniform1i(passLoc,1)
         for(i in 0..6)drawBatch(i,reflectionBatches[i])
-        val plane=Batch()
         plane.add(V(0.0,floor,0.0),X*(vertical*22),Y,Z*(vertical*22),bg)
         G.glEnable(G.GL_BLEND);G.glBlendFunc(G.GL_SRC_ALPHA,G.GL_ONE_MINUS_SRC_ALPHA)
         G.glUniform1i(passLoc,2);drawBatch(7,plane)
-        G.glDepthMask(false);G.glUniform1i(passLoc,3);drawBatch(7,batches[7]);G.glDepthMask(true)
+        G.glDepthMask(false)
+        if(f.version==2){G.glUniform1i(passLoc,4);drawBatch(7,glow)}
+        G.glUniform1i(passLoc,3);drawBatch(7,batches[7]);G.glDepthMask(true)
         G.glDisable(G.GL_BLEND);G.glUniform1i(passLoc,0)
         for(i in 0..6)drawBatch(i,batches[i])
         G.glBindVertexArray(0);G.glBindBuffer(G.GL_ARRAY_BUFFER,0);G.glDisable(G.GL_DEPTH_TEST)
@@ -237,7 +254,7 @@ class DominoPainter:AutoCloseable{
             layout(location=5) in vec4 m3;
             layout(location=6) in vec3 aColor;
             uniform mat4 uVP;
-            uniform int uPass;
+            uniform int uPass,uRevision;
             uniform float uFloor;
             out vec3 vNormal,vWorld,vColor,vLocal;
             void main(){
@@ -245,7 +262,7 @@ class DominoPainter:AutoCloseable{
                 vec4 p=m*vec4(aPos,1.0);
                 vec3 s=vec3(dot(m0.xyz,m0.xyz),dot(m1.xyz,m1.xyz),dot(m2.xyz,m2.xyz));
                 vNormal=normalize(mat3(m)*(aNormal/max(s,vec3(1e-12))));
-                if(uPass==1){p.y+=2.0*uFloor;vNormal.y=-vNormal.y;}
+                if(uPass==1){p.y+=2.0*uFloor;if(uRevision<2)vNormal.y=-vNormal.y;}
                 vWorld=p.xyz;vColor=aColor;vLocal=aPos;
                 gl_Position=uVP*p;
             }
@@ -256,12 +273,12 @@ class DominoPainter:AutoCloseable{
             precision highp int;
             in vec3 vNormal,vWorld,vColor,vLocal;
             uniform vec3 uEye;
-            uniform int uPass,uStyle;
+            uniform int uPass,uStyle,uRevision;
             uniform float uFloor;
             out vec4 frag;
             void main(){
-                if(uPass==3){float r=length(vLocal.xz*2.0);frag=vec4(vColor,.30*exp(-r*r*4.0)*(1.0-smoothstep(.77,1.0,r)));return;}
-                if(uPass==2){vec3 c=vColor*(.92+.10*exp(-length(vLocal.xz)*5.0));frag=vec4(c,.79);return;}
+                if(uPass==3||uPass==4){float r=length(vLocal.xz*2.0);float a=(uPass==4?.22:(uRevision>=2?.22:.30))*exp(-r*r*4.0)*(1.0-smoothstep(.77,1.0,r));frag=vec4(vColor,a);return;}
+                if(uPass==2){vec3 c=vColor*(.92+.10*exp(-length(vLocal.xz)*5.0));frag=vec4(c,uRevision>=2?.92:.79);return;}
                 vec3 n=normalize(vNormal),v=normalize(uEye-vWorld);
                 vec3 l=normalize(vec3(-.6,.85,.48)),fill=normalize(vec3(.7,.55,-.55));
                 float ndl=max(dot(n,l),0.0);
@@ -274,6 +291,17 @@ class DominoPainter:AutoCloseable{
                 float gloss=uStyle==1?.25:uStyle==2?1.0:.75;
                 vec3 c=vColor*(.44+.50*ndl+.20*max(dot(n,fill),0.0));
                 c+=vec3(.82,.91,1.0)*(broad*.14+strip*.22+glint*.36)*gloss+fresnel*.20;
+                if(uRevision>=2){
+                    float rough=uStyle==1?.64:.29;
+                    vec3 h=normalize(v+l);float nh=max(dot(n,h),0.0),vh=max(dot(v,h),0.0);
+                    float aa=rough*rough;aa*=aa;
+                    float den=nh*nh*(aa-1.0)+1.0;
+                    float spec=aa/(3.14159*den*den+.0001);
+                    float k=(rough+1.0)*(rough+1.0)/8.0;
+                    float geom=ndv/(ndv*(1.0-k)+k+.001)*ndl/(ndl*(1.0-k)+k+.001);
+                    vec3 F=vec3(.045)+vec3(.955)*pow(1.0-vh,5.0);
+                    c=vColor*(.49+.44*ndl+.14*max(dot(n,fill),0.0))+F*spec*geom*ndl*.32+vec3(.88,.93,1.0)*(strip*.19+broad*.10)*gloss;
+                }
                 if(uPass==1)c=mix(c,vec3(.55,.62,.72),.25+min(.45,abs(vWorld.y-uFloor)*.13));
                 frag=vec4(clamp(c,0.0,1.0),1.0);
             }

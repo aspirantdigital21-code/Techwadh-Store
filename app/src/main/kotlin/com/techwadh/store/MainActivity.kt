@@ -188,7 +188,7 @@ class MainActivity : Activity() {
         designSummary?.text=if(sceneId=="cube-continuum"&&variant!=5)
             variants()[variant]+" · "+ShapeDesign.materials[shapeDesign.material]+" · "+ShapeDesign.patterns[shapeDesign.pattern]+" · "+ShapeDesign.modes[shapeDesign.mode]
             else if(sceneId=="helix-railway")(RailWorlds.get(railWorld)?.name?.plus(" · ")?:"")+RailDesign.routes[railRoute]+" · "+RailDesign.cameras[railCamera]+" · "+RailDesign.engines[railEngine]+" · "+RailDesign.lengths[railLength]+" · "+RailDesign.stocks[railStock] else "Design · "+variants()[variant]
-        if(sceneId=="domino-cascade")designSummary?.text=DominoDesign.paths[dominoDesign.path]+" · "+DominoDesign.models[dominoDesign.model]+" · "+DominoDesign.modes[dominoDesign.mode]+" · "+DominoDesign.scales[dominoDesign.scale]
+        if(sceneId=="domino-cascade")designSummary?.text=DominoDesign.paths[dominoDesign.path]+" · "+DominoDesign.models[dominoDesign.model]+" · "+DominoDesign.modes[dominoDesign.mode]+" · "+(if(dominoDesign.mode==0)DominoDesign.scales else DominoDesign.legacyScales)[dominoDesign.scale]
         dominoRow?.visibility=if(sceneId=="domino-cascade")View.VISIBLE else View.GONE
         stackRow?.visibility=if(sceneId=="stack-smash")View.VISIBLE else View.GONE
         stackMode?.text=if(sceneId=="stack-smash"&&StudioRuntime.stackAutomatic())"Auto run · ON" else "Manual · Hold to smash"
@@ -217,14 +217,14 @@ class MainActivity : Activity() {
     private fun dominoStudio(){
         if(sceneId!="domino-cascade"||ExportJobs.status.active||preparingExport)return
         val d=dominoDesign
-        val items=listOf("Path · "+DominoDesign.paths[d.path],"Object · "+DominoDesign.models[d.model],"Camera · "+DominoDesign.cameras[d.camera],"Movement · "+DominoDesign.modes[d.mode],"Direction · "+DominoDesign.directions[d.direction],"Scale range · "+DominoDesign.scales[d.scale],"Spacing · "+DominoDesign.gaps[d.gap],"Palette · "+DominoDesign.palettes[d.palette])
+        val items=listOf("Path · "+DominoDesign.paths[d.path],"Object · "+DominoDesign.models[d.model],"Camera · "+DominoDesign.cameras[d.camera],"Movement · "+DominoDesign.modes[d.mode],"Direction · "+DominoDesign.directions[d.direction],"Scale range · "+(if(d.mode==0)DominoDesign.scales else DominoDesign.legacyScales)[d.scale],"Spacing · "+DominoDesign.gaps[d.gap],"Palette · "+DominoDesign.palettes[d.palette])
         choose("Domino Studio",items,-1){i->when(i){
             0->choose("Chain design",DominoDesign.paths,d.path){applyDomino(d.copy(path=it))}
             1->choose("Object model",DominoDesign.models,d.model){applyDomino(d.copy(model=it))}
             2->choose("Camera",DominoDesign.cameras,d.camera){applyDomino(d.copy(camera=it))}
             3->choose("Movement",DominoDesign.modes,d.mode){applyDomino(d.copy(mode=it))}
             4->choose("Cascade direction",DominoDesign.directions,d.direction){applyDomino(d.copy(direction=it))}
-            5->choose("Scale range",DominoDesign.scales,d.scale){applyDomino(d.copy(scale=it))}
+            5->choose(if(d.mode==0)"Growth per object" else "Scale range",if(d.mode==0)DominoDesign.scales else DominoDesign.legacyScales,d.scale){applyDomino(d.copy(scale=it))}
             6->choose("Object spacing",DominoDesign.gaps,d.gap){applyDomino(d.copy(gap=it))}
             7->choose("Palette",DominoDesign.palettes,d.palette){applyDomino(d.copy(palette=it))}
         }}

@@ -64,7 +64,7 @@ class StudioSound(context:Context) {
         if(!score.exists())score.writeBytes(pcmWav(FractalAudio.loop,FractalAudio.RATE))
         fractalId=pool.load(score.absolutePath,1)
         for(i in stackIds.indices){val cue=File(context.cacheDir,"stack-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(StackAudio.pcm(i),StackAudio.RATE));stackIds[i]=pool.load(cue.absolutePath,1)}
-        for(i in dominoIds.indices){val cue=File(context.cacheDir,"domino-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(DominoAudio.pcm(i),DominoAudio.RATE));dominoIds[i]=pool.load(cue.absolutePath,1)}
+        for(i in dominoIds.indices){val cue=File(context.cacheDir,"domino-original-v2-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(DominoAudio.pcm(i,2),DominoAudio.RATE));dominoIds[i]=pool.load(cue.absolutePath,1)}
     }
     private fun stopFractal(){if(fractalStream!=0){pool.stop(fractalStream);fractalStream=0}}
     fun silenceFractal(){fractalWanted=false;handler.post{stopFractal()}}

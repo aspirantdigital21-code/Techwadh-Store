@@ -85,6 +85,11 @@ jobs:
               (( BUILD_NUMBER > BASH_REMATCH[1] )) || { echo "Build number already allocated or not increasing"; exit 1; }
             fi
           done <<< "$tags"$'\n'"$releases"
+      - name: Validate railway shaders with headless GLES3
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libegl1 libgles2 libgl1-mesa-dri
+          python3 tools/ci/test-railway-gles.py
       - name: Compile, test, lint and assemble unsigned APK
         run: bash tools/ci/gradle-with-retry.sh --no-daemon --stacktrace -PtechwadhBuild="$BUILD_NUMBER" :engine-core:test :app:lintRelease :app:assembleRelease
       - name: Sign and verify APK

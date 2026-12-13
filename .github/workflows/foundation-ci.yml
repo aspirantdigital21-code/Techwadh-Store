@@ -52,5 +52,10 @@ jobs:
         run: bash -n tools/termux/install-build.sh && bash tools/termux/test-install-signer-report.sh
       - name: Test automatic signing provisioning (isolated fake GitHub)
         run: bash tools/termux/test-provision-signing.sh
+      - name: Validate railway shaders with headless GLES3
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libegl1 libgles2 libgl1-mesa-dri
+          python3 tools/ci/test-railway-gles.py
       - name: Compile, test, lint and assemble internally (no distribution)
         run: bash tools/ci/gradle-with-retry.sh --no-daemon --stacktrace :engine-core:test :app:compileReleaseKotlin :app:lintRelease :app:assembleRelease

@@ -68,11 +68,12 @@ class RailwayPainter:AutoCloseable {
     fun initialize(){
         val vs=shader(G.GL_VERTEX_SHADER,"""#version 300 es
             precision highp float;
+            precision highp int;
             layout(location=0) in vec3 aPos;layout(location=1) in vec3 aNormal;
             layout(location=2) in vec4 m0;layout(location=3) in vec4 m1;
             layout(location=4) in vec4 m2;layout(location=5) in vec4 m3;
             layout(location=6) in vec3 aColor;layout(location=7) in vec3 aTerrainColor;
-            uniform int uTerrain;uniform float uShift;
+            uniform highp int uTerrain;uniform float uShift;
             uniform mat4 uVP;out vec3 vNormal;out vec3 vWorld;out vec3 vColor;
             void main(){
                 if(uTerrain==1){vec4 p=vec4(aPos+vec3(0.0,uShift,0.0),1.0);vNormal=aNormal;vWorld=p.xyz;vColor=aTerrainColor;gl_Position=uVP*p;return;}
@@ -84,8 +85,9 @@ class RailwayPainter:AutoCloseable {
         """.trimIndent())
         val fs=try{shader(G.GL_FRAGMENT_SHADER,"""#version 300 es
             precision highp float;
+            precision highp int;
             in vec3 vNormal;in vec3 vWorld;in vec3 vColor;
-            uniform vec3 uEye,uFog;uniform int uStyle,uTerrain;out vec4 frag;
+            uniform vec3 uEye,uFog;uniform highp int uStyle,uTerrain;out vec4 frag;
             void main(){
                 vec3 n=normalize(vNormal),v=normalize(uEye-vWorld);
                 vec3 sun=normalize(vec3(-0.55,0.88,0.38));

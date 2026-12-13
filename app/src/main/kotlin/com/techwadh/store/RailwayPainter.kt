@@ -6,6 +6,7 @@ import android.opengl.Matrix
 import com.techwadh.engine.HelixRailway as H
 import com.techwadh.engine.RailFrame
 import com.techwadh.engine.RailScenery
+import com.techwadh.engine.RailRoutes
 import com.techwadh.engine.RailPose
 import com.techwadh.engine.RailProfile
 import com.techwadh.engine.RailVec as V
@@ -260,17 +261,107 @@ class RailwayPainter:AutoCloseable {
         if(upgraded)landscape=terrainMesh(RailScenery.landscape(v,p))
         builtVariant=encoded
     }
+    private fun longitudinalInfrastructure(f:RailFrame,key:Int){
+        val route=f.design.route;val v=f.design.environment
+        boxes.clear();wheels.clear()
+        val period=RailRoutes.length(route)
+        val n=ceil(period/1.1).toInt()
+        val metal=rgb(194,205,214);val bed=rgb(76,83,87);val sleeper=rgb(129,99,71)
+        val support=if(route==2)rgb(205,205,194) else rgb(150,146,133)
+        for(tile in -2..2)for(i in 0 until n){
+            val s=(tile+i.toDouble()/n)*period;val next=s+period/n
+            for(lane in 0..1){
+                val a=RailRoutes.point(route,s,lane*RailRoutes.LANE_GAP);val b=RailRoutes.point(route,next,lane*RailRoutes.LANE_GAP)
+                beam(boxes,a-Y*.24,b-Y*.24,1.66,.27,bed,.025)
+                for(side in listOf(-1.0,1.0)){
+                    val offset=lane*RailRoutes.LANE_GAP+side*H.GAUGE/2
+                    beam(boxes,RailRoutes.point(route,s,offset)-Y*.045,RailRoutes.point(route,next,offset)-Y*.045,.075,.09,metal,.015)
+                }
+                val q=RailRoutes.bogie(route,(s+next)*.5,lane)
+                part(boxes,q,0.0,-.13,0.0,1.43,.10,.19,sleeper)
+                if(i%7==0){
+                    val h=when(route){2->a.y+1.0;3->a.y+8;else->1.2}
+                    block(boxes,a-Y*(h*.5+.30),.58,h,.65,support)
+                }
+                if(route==2||route==3){
+                    val edge=if(lane==0)-.85 else .85
+                    val offset=lane*RailRoutes.LANE_GAP+edge
+                    beam(boxes,RailRoutes.point(route,s,offset)-Y*.12,RailRoutes.point(route,next,offset)-Y*.12,.12,.18,support,.02)
+                    if(i%3==0&&route==3)part(boxes,q,edge,.15,0.0,.10,.62,.11,support)
+                }
+                if(route==4&&i in n/3..n/2){
+                    // Separate stone-lined hollow bore per track, open at each portal.
+                    val c=if(i==n/3||i==n/2)rgb(178,168,143)else rgb(104,100,94)
+                    for(k in 0 until 10){
+                        val angle=k*PI/10;val angle2=(k+1)*PI/10
+                        val p0=q.center+q.right*(1.46*cos(angle))+Y*(.25+2.65*sin(angle))
+                        val p1=q.center+q.right*(1.46*cos(angle2))+Y*(.25+2.65*sin(angle2))
+                        beam(boxes,p0,p1,.26,period/n+.12,c,.08)
+                    }
+                    part(boxes,q,-1.47,.21,0.0,.26,.60,period/n+.1,c)
+                    part(boxes,q,1.47,.21,0.0,.26,.60,period/n+.1,c)
+                }
+            }
+        }
+        checkNotNull(trackBoxes).upload(boxes,G.GL_STATIC_DRAW);checkNotNull(trackCylinders).upload(wheels,G.GL_STATIC_DRAW)
+        releaseMesh(landscape);landscape=null;releaseMesh(cliff);cliff=null;cliffTurn=Long.MIN_VALUE
+        landscape=terrainMesh(RailScenery.routeLandscape(route,v));builtVariant=key
+    }
     private fun rollingStock(f:RailFrame,look:StudioLook){
         boxes.clear();wheels.clear()
+        appendStock(f,look,0,1,if(f.design.route==0)f.localDistance else RailRoutes.local(f),f.wagons)
+        if(f.design.route!=0){
+            val period=RailRoutes.length(f.design.route)
+            val raw=period*.32-f.distance*.86
+            val phase=raw-floor(raw/period)*period
+            val center=RailRoutes.local(f)-min(50.0,f.wagons*f.spacing*.45)
+            val near=phase+round((center-phase)/period)*period
+            // Traffic in the opposite lane repeats at one route period.
+            for(copy in -1..1){
+                val head=near+copy*period
+                if(abs(head-center)<period*.82)appendStock(f,look.copy(first=look.second,second=look.first),1,-1,head,min(16,f.wagons))
+            }
+        }
+        checkNotNull(trainBoxes).upload(boxes,G.GL_STREAM_DRAW)
+        checkNotNull(trainCylinders).upload(wheels,G.GL_STREAM_DRAW)
+    }
+    private fun appendStock(f:RailFrame,look:StudioLook,lane:Int,direction:Int,head:Double,count:Int){
+        val route=f.design.route
         val p=f.profile;val chassis=rgb(43,49,58);val rim=rgb(137,149,160);val tire=rgb(28,34,43)
-        for(i in 0..f.wagons){
-            val s=H.carDistance(f,i);val pose=H.car(p,s,f.bogieOffset);val lead=i==0
+        fun car(d:Double)=if(route==0)H.car(p,d,f.bogieOffset)else RailRoutes.car(route,d,f.bogieOffset,lane,direction)
+        fun bogie(d:Double)=if(route==0)H.bogie(p,d)else RailRoutes.bogie(route,d,lane,direction)
+        for(i in 0..count){
+            val s=head-i*f.spacing*direction;val pose=car(s);val lead=i==0
             val paint=if(lead)look.first else mix(look.first,look.second,(i%7)/6.0)
             val length=f.bodyLength
             part(boxes,pose,0.0,.43,0.0,1.17,.16,length,chassis)
             if(f.upgraded){
                 val z=length*.5
-                if(lead){
+                if(lead&&f.design.engine==2){
+                    val boiler=pose.center+pose.up*1.0+pose.forward*(length*.09)
+                    wheels.add(boiler,pose.right*.87,pose.forward*(length*.68),pose.up*.87,mix(paint,chassis,.48))
+                    part(boxes,pose,0.0,1.06,-length*.33,1.10,1.03,length*.30,paint)
+                    part(boxes,pose,0.0,1.64,-length*.33,1.18,.12,length*.34,chassis)
+                    part(boxes,pose,0.0,1.34,-length*.35,1.12,.28,length*.15,rgb(42,76,94))
+                    part(wheels,pose,0.0,1.60,length*.31,.25,.47,.25,chassis)
+                    part(wheels,pose,0.0,1.86,length*.31,.37,.10,.37,chassis)
+                    part(wheels,pose,0.0,1.52,0.0,.35,.23,.35,rim)
+                    part(boxes,pose,0.0,.58,length*.47,1.13,.22,.10,rgb(170,44,35))
+                    part(wheels,pose,0.0,1.10,length*.44,.22,.22,.11,rgb(255,226,151))
+                    for(side in listOf(-1.0,1.0))part(boxes,pose,side*.58,.36,0.0,.06,.08,length*.66,rim)
+                }else if(lead&&f.design.engine==1){
+                    part(boxes,pose,0.0,1.05,-length*.25,1.10,1.05,length*.47,paint)
+                    part(boxes,pose,0.0,1.20,length*.22,1.05,1.35,length*.46,paint)
+                    part(boxes,pose,0.0,1.92,length*.21,1.14,.09,length*.48,chassis)
+                    part(boxes,pose,0.0,1.57,length*.455,.87,.36,.035,rgb(33,65,85))
+                    for(side in listOf(-1.0,1.0)){
+                        part(boxes,pose,side*.535,1.54,length*.22,.025,.35,length*.33,rgb(33,65,85))
+                        for(k in 0..6)part(boxes,pose,side*.56,1.04,-length*.44+k*length*.055,.04,.37,.055,chassis)
+                        part(boxes,pose,side*.56,.76,0.0,.04,.11,length*.91,rgb(238,210,122))
+                        part(boxes,pose,side*.32,.84,length*.47,.14,.15,.05,rgb(255,232,174))
+                    }
+                    part(boxes,pose,0.0,1.63,-length*.25,.64,.15,length*.28,chassis)
+                }else if(lead){
                     part(boxes,pose,0.0,.91,-length*.12,1.04,.82,length*.67,paint)
                     part(boxes,pose,0.0,1.12,length*.29,1.12,1.13,length*.33,paint)
                     part(boxes,pose,0.0,1.72,length*.26,1.16,.13,length*.43,mix(paint,rim,.35))
@@ -338,10 +429,10 @@ class RailwayPainter:AutoCloseable {
             }
             for(b in listOf(-f.bogieOffset,f.bogieOffset)){
                 for(axle in if(f.upgraded)listOf(-.16,.16) else listOf(0.0)){
-                val bog=H.bogie(p,s+b+axle)
+                val bog=bogie(s+(b+axle)*direction)
                 part(boxes,bog,0.0,.27,0.0,1.02,.12,.33,chassis)
                 part(boxes,bog,0.0,H.WHEEL_RADIUS,0.0,.96,.07,.07,rim)
-                val theta=(f.distance-i*f.spacing+b+axle)/H.WHEEL_RADIUS
+                val theta=(f.distance*(if(direction==1)1.0 else .86)-i*f.spacing+b+axle)/H.WHEEL_RADIUS
                 // Cylinder axis is the rail lateral direction; wheel spokes rotate with travelled distance.
                 val wx=bog.forward*cos(theta)+bog.up*sin(theta)
                 val wz=wx.cross(bog.right).unit()
@@ -353,15 +444,13 @@ class RailwayPainter:AutoCloseable {
                 }
             }
             }
-            if(i<f.wagons){
-                val behind=H.car(p,s-f.spacing,f.bogieOffset)
+            if(i<count){
+                val behind=car(s-f.spacing*direction)
                 val a=pose.center+pose.up*.35-pose.forward*(length/2)
                 val b=behind.center+behind.up*.35+behind.forward*(length/2)
                 beam(boxes,a,b,.115,.095,rim,.04)
             }
         }
-        checkNotNull(trainBoxes).upload(boxes,G.GL_STREAM_DRAW)
-        checkNotNull(trainCylinders).upload(wheels,G.GL_STREAM_DRAW)
     }
     private fun draw(mesh:Mesh,stream:Stream){
         if(stream.count==0)return
@@ -372,9 +461,10 @@ class RailwayPainter:AutoCloseable {
     }
     fun draw(frame:RailFrame,width:Int,height:Int,look:StudioLook){
         check(program!=0)
-        val terrainKey=if(frame.upgraded)100+frame.design.environment else frame.variant
-        if(builtVariant!=terrainKey)infrastructure(terrainKey)
-        if(frame.upgraded&&cliffTurn!=frame.turns){releaseMesh(cliff);cliff=null;cliff=terrainMesh(RailScenery.core(frame.design.environment,frame.profile,frame.turns));cliffTurn=frame.turns}
+        val route=frame.design.route
+        val terrainKey=if(route!=0)1000+route*10+frame.design.environment else if(frame.upgraded)100+frame.design.environment else frame.variant
+        if(builtVariant!=terrainKey){if(route==0)infrastructure(terrainKey)else longitudinalInfrastructure(frame,terrainKey)}
+        if(route==0&&frame.upgraded&&cliffTurn!=frame.turns){releaseMesh(cliff);cliff=null;cliff=terrainMesh(RailScenery.core(frame.design.environment,frame.profile,frame.turns));cliffTurn=frame.turns}
         rollingStock(frame,look)
         val aspect=width.toDouble()/height.coerceAtLeast(1)
         val camera=H.camera(frame,aspect);val e=camera.eye;val t=camera.target
@@ -384,11 +474,11 @@ class RailwayPainter:AutoCloseable {
         G.glEnable(G.GL_DEPTH_TEST);G.glDepthMask(true);G.glClearDepthf(1f);G.glClear(G.GL_DEPTH_BUFFER_BIT)
         G.glDisable(G.GL_CULL_FACE);G.glUseProgram(program)
         G.glUniformMatrix4fv(vpLoc,1,false,vp,0);G.glUniform3f(eyeLoc,e.x.toFloat(),e.y.toFloat(),e.z.toFloat())
-        val sky=if(frame.upgraded)when(frame.design.environment){0,5,9->rgb(158,195,219);1,7->rgb(233,188,139);2->rgb(190,221,235);3->rgb(21,32,67);4->rgb(162,177,199);6->rgb(116,196,220);else->rgb(151,207,183)}else look.background
+        val sky=if(route==2)rgb(132,198,229) else if(frame.upgraded)when(frame.design.environment){0,5,9->rgb(158,195,219);1,7->rgb(233,188,139);2->rgb(190,221,235);3->rgb(21,32,67);4->rgb(162,177,199);6->rgb(116,196,220);else->rgb(151,207,183)}else look.background
         if(frame.upgraded){G.glClearColor(Color.red(sky)/255f,Color.green(sky)/255f,Color.blue(sky)/255f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}
         G.glUniform3f(fogLoc,Color.red(sky)/255f,Color.green(sky)/255f,Color.blue(sky)/255f)
         G.glUniform1i(styleLoc,look.style);G.glUniform1i(terrainLoc,0)
-        if(frame.upgraded){drawTerrain(landscape,t.y);drawTerrain(cliff,0.0)}
+        if(frame.upgraded){drawTerrain(landscape,if(route==0)t.y else 0.0);drawTerrain(cliff,0.0)}
         draw(checkNotNull(cylinder),checkNotNull(trackCylinders));draw(checkNotNull(box),checkNotNull(trackBoxes))
         draw(checkNotNull(box),checkNotNull(trainBoxes));draw(checkNotNull(cylinder),checkNotNull(trainCylinders))
         G.glBindVertexArray(0);G.glBindBuffer(G.GL_ARRAY_BUFFER,0);G.glDisable(G.GL_DEPTH_TEST)

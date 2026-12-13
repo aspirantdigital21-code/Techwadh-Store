@@ -134,6 +134,60 @@ object RailScenery {
         }
         return m.result()
     }
+    /** Longitudinal world. Cross-sections follow the route, but valleys/ridges
+     * occupy both sides of the railway rather than surrounding a vertical core. */
+    fun routeLandscape(route:Int,v:Int):FloatArray{
+        val m=Mesh();val base=palette(v);val water=col(32,125,169)
+        val span=94.0
+        fun ground(z:Double,x:Double):Double{
+            val q=RailRoutes.centerAtZ(route,z)
+            val d=abs(x-q.x-1.8);val a=2*PI*z/RailRoutes.PERIOD_Z
+            val near=smooth(5.2,15.0,d);val far=smooth(15.0,58.0,d)
+            val ridge=abs(sin(a*2+x*.045))*.65+.35
+            return when(route){
+                1->q.y-1.1+near*(-4+far*(12+26*ridge))
+                2->-.8+.12*sin(x*.19+a*3)
+                3->-8+near*far*(10+18*ridge)
+                else->q.y-1.1+near*(2+far*(14+25*ridge))
+            }
+        }
+        fun color(z:Double,x:Double,h:Double):C{
+            val d=abs(x-RailRoutes.centerAtZ(route,z).x-1.8)
+            if(route==2)return water.mix(col(77,177,202),.19+.12*sin(z*.11+x*.18))
+            if(route==3&&d<14)return water.mix(col(84,150,164),.15)
+            if(v==2)return col(145,187,210).mix(snow,.45+.5*smooth(1.0,22.0,h))
+            if(d<5.2)return if(route==3)water else base.mix(rock,.45)
+            return base.mix(if(v==7||v==1)col(228,168,105) else rock,smooth(7.0,28.0,h)*.45+.12)
+        }
+        val nz=200;val nx=40
+        fun point(i:Int,j:Int):RailVec{
+            val z=-2*RailRoutes.PERIOD_Z+5*RailRoutes.PERIOD_Z*i/nz
+            val x=-span+2*span*j/nx
+            return RailVec(x,ground(z,x),z)
+        }
+        for(i in 0 until nz)for(j in 0 until nx){
+            val a=point(i,j);val b=point(i+1,j);val c=point(i+1,j+1);val d=point(i,j+1)
+            val p=(a+c)*.5;m.quad(a,b,c,d,color(p.z,p.x,p.y))
+        }
+        for(tile in -2..2)for(j in 0 until 22)for(side in listOf(-1,1)){
+            val z=tile*RailRoutes.PERIOD_Z+j*RailRoutes.PERIOD_Z/22
+            val q=RailRoutes.centerAtZ(route,z)
+            val k=.5+.5*sin(j*2.71+side*1.8)
+            val x=q.x+1.8+side*(13+11*k)
+            val h=ground(z,x)
+            when{
+                route==2->{if(j%8==0){val ix=side*(48+12*k);m.cone(ix,-1.1,z,10+5*k,3.2,col(218,202,157),10,6.0);m.tree(ix,2.1,z,3.5,col(48,118,64),false)}}
+                v==2->m.cone(x,h,z,2.1+k,4+4*k,snow,6,.1)
+                v==7||v==1->m.cone(x,h,z,2.2+k,3+4*k,base,6,1.0)
+                v==3||v==4->m.box(x,h,z,3.0,4+9*k,3.0,base)
+                else->{
+                    m.tree(x,h,z,2.8+3*k,if(v==9)col(215,135,47)else col(38,109,52),v!=8)
+                    if(j%7==0&&route!=3)m.house(x+side*4,ground(z,x+side*4),z,3.1,2.0,col(237,221,187))
+                }
+            }
+        }
+        return m.result()
+    }
     /** Core only in natural cliff scenes. Radius is bounded inside the track.
      * Absolute elevation index prevents seams when the train origin rebases. */
     fun coreRadius(v:Int,p:RailProfile,a:Double,level:Long):Double{

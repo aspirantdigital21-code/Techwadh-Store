@@ -35,11 +35,12 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
         private set
     fun observe(frame:Any,ns:Long,frameGain:Float=gain){
         require(ns>=0&&ns>=previousNs);previousNs=ns
-        val next=when(frame){is SquareFrame->1;is ParticleFrame->2;is CubeFrame->3;is RailFrame->4;else->0}
+        val next=when(frame){is SquareFrame->1;is ParticleFrame->2;is CubeFrame->3;is RailFrame->4;is FountainFrame->5;else->0}
         if(kind!=next){lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1;kind=next}
         when(frame){
             is SquareFrame->{if(lastDepth>=0&&frame.depth!=lastDepth)event(ns,frame.depth,false,frameGain);lastDepth=frame.depth}
             is ParticleFrame->{if(lastHits>=0&&frame.hits>lastHits)event(ns,(frame.hits-lastHits).coerceAtMost(4).toInt(),true,frameGain);lastHits=frame.hits}
+            is FountainFrame->{if(lastHits>=0&&frame.impacts>lastHits)event(ns,frame.heightIndex.coerceIn(1,4),true,frameGain);lastHits=frame.impacts}
             is RailFrame->{
                 if(!frame.upgraded){if(lastHits>=0&&frame.joints>lastHits)event(ns,2,true,frameGain)}
                 else{

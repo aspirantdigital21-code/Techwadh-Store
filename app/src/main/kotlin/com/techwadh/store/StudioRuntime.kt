@@ -16,7 +16,7 @@ object StudioRuntime {
     private var lastHits=-1L
     private var lastRolls=-1L;private var lastFits=-1L
     private fun clearEvents(){sound?.silenceRail();lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1}
-    private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum","helix-railway"->2;else->3}
+    private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum","helix-railway","marble-fountain"->2;else->3}
     private var parameter=4
     data class State(val id:String,val playing:Boolean,val speed:Double,val parameter:Int)
     @Synchronized fun initialize(context:Context,id:String){
@@ -47,6 +47,7 @@ object StudioRuntime {
             when(f){
                 is SquareFrame->{if(lastDepth>=0&&f.depth!=lastDepth)sound?.event(f.depth,false);lastDepth=f.depth}
                 is ParticleFrame->{if(lastHits>=0&&f.hits>lastHits)sound?.event((f.hits-lastHits).coerceAtMost(4).toInt(),true);lastHits=f.hits}
+                is FountainFrame->{if(lastHits>=0&&f.impacts>lastHits)sound?.event(f.heightIndex.coerceIn(1,4),true);lastHits=f.impacts}
                 is RailFrame->{if(f.upgraded)sound?.rail(f.velocity*s.speed) else if(lastHits>=0&&f.joints>lastHits)sound?.event(2,true);lastHits=f.joints}
                 is CubeFrame->{if(lastFits>=0&&f.fits>lastFits)sound?.event(1,false)else if(lastRolls>=0&&f.rolls>lastRolls)sound?.event(1,true);lastRolls=f.rolls;lastFits=f.fits}
             }

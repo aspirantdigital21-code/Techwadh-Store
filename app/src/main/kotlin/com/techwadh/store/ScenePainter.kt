@@ -2,6 +2,7 @@ package com.techwadh.store
 import android.graphics.Color
 import android.opengl.GLES30 as G
 import com.techwadh.engine.SquareFrame
+import com.techwadh.engine.FountainFrame
 import com.techwadh.engine.CubeFrame
 import com.techwadh.engine.RailFrame
 import com.techwadh.engine.ParticleFrame
@@ -14,6 +15,7 @@ import java.nio.ByteOrder
 class ScenePainter:AutoCloseable {
     private var cube:CubePainter?=null
     private var railway:RailwayPainter?=null
+    private var fountain:FountainPainter?=null
     private var program=0;private var vao=0;private var particleVbo=0
     private val particleData=ByteBuffer.allocateDirect(ParticleReactor.CAPACITY*12).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private var uAngle=-1;private var uVariant=-1;private var uProfile=-1
@@ -80,6 +82,10 @@ class ScenePainter:AutoCloseable {
             }
             G.glBindVertexArray(0)
         }
+        if(frame is FountainFrame){
+            val p=fountain?:FountainPainter().also{new->try{new.initialize();fountain=new}catch(e:Exception){new.close();throw e}}
+            p.draw(frame,width,height,look)
+        }
         if(frame is RailFrame){
             val p=railway?:RailwayPainter().also{new->try{new.initialize();railway=new}catch(e:Exception){new.close();throw e}}
             p.draw(frame,width,height,look)
@@ -90,7 +96,7 @@ class ScenePainter:AutoCloseable {
         }
     }
     override fun close(){
-        cube?.close();cube=null;railway?.close();railway=null
+        cube?.close();cube=null;railway?.close();railway=null;fountain?.close();fountain=null
         if(particleVbo!=0)G.glDeleteBuffers(1,intArrayOf(particleVbo),0)
         if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0)
         if(program!=0)G.glDeleteProgram(program)

@@ -7,6 +7,7 @@ import android.opengl.GLES30 as G
 import android.opengl.GLSurfaceView
 import com.techwadh.engine.StudioSession
 import com.techwadh.engine.SquareFrame
+import com.techwadh.engine.FountainFrame
 import com.techwadh.engine.CubeFrame
 import com.techwadh.engine.RailFrame
 import com.techwadh.engine.ParticleFrame
@@ -75,12 +76,13 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
             val result=runCatching{check(failure.isEmpty()){failure};FrozenPreview.render(checkNotNull(painter),frame,look,variant,request.w,request.h)}
             request.callback(result)
         }
-        val metric=when(frame){is SquareFrame->frame.depth;is ParticleFrame->frame.count;is CubeFrame->frame.rolls.toInt();is RailFrame->frame.joints.toInt();else->0}
+        val metric=when(frame){is SquareFrame->frame.depth;is ParticleFrame->frame.count;is CubeFrame->frame.rolls.toInt();is RailFrame->frame.joints.toInt();is FountainFrame->frame.impacts.toInt();else->0}
         if(metric!=reportedDepth && now-lastReport>=100_000_000L || now-lastReport>=500_000_000L){
             lastReport=now;reportedDepth=metric
             val title=when(frame){
                 is SquareFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" tiles  ·  Level "+frame.depth
                 is ParticleFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" / "+frame.limit+" particles  ·  "+frame.hits+" hits"
+                is FountainFrame->java.lang.String.format(java.util.Locale.US,"%.1f m drop · %d marbles · %d hits",frame.height,frame.count,frame.impacts)
                 is RailFrame->java.lang.String.format(java.util.Locale.US,"%d wagons · %.1f km/h · %d turns",frame.wagons,frame.velocity*3.6,frame.turns)
                 is CubeFrame->{
                     val mode=if(frame.trackD==com.techwadh.engine.ShapeNesting.MOTION_V2)com.techwadh.engine.ShapeDesign.decode(frame.variant).mode else 0

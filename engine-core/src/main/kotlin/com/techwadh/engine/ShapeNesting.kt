@@ -18,12 +18,27 @@ object ShapeNesting {
         HEX(6,0.57,0.78,0.0),
         TRIANGLE(3,0.64,0.84,PI/2),
         DISC(64,0.55,0.44,0.0),
-        OCTAGON(8,0.57,0.72,PI/8);
-        val outline=List(sides){i->Point(radius*cos(offset+i*2*PI/sides),radius*sin(offset+i*2*PI/sides))}
+        OCTAGON(8,0.57,0.72,PI/8), DIAMOND(4,0.68,0.78,0.0), PENTAGON(5,0.62,0.78,PI/2),
+        STAR(10,0.66,0.74,PI/2), CROSS(12,0.66,0.74,0.0);
+        val outline=when(name){
+            "DIAMOND"->listOf(Point(0.68,0.0),Point(0.0,0.43),Point(-0.68,0.0),Point(0.0,-0.43))
+            "CROSS"->listOf(Point(.21,-.59),Point(.21,-.21),Point(.59,-.21),Point(.59,.21),Point(.21,.21),Point(.21,.59),Point(-.21,.59),Point(-.21,.21),Point(-.59,.21),Point(-.59,-.21),Point(-.21,-.21),Point(-.21,-.59))
+            else->List(sides){i->val r=if(name=="STAR"&&i%2==1)radius*0.48 else radius;Point(r*cos(offset+i*2*PI/sides),r*sin(offset+i*2*PI/sides))}
+        }
     }
-    fun shape(variant:Int)=when(variant){6->Shape.HEX;7->Shape.TRIANGLE;8->Shape.DISC;9->Shape.OCTAGON;else->Shape.SQUARE}
+    fun shape(variant:Int)=when(ShapeDesign.decode(variant).preset){6->Shape.HEX;7->Shape.TRIANGLE;8->Shape.DISC;9->Shape.OCTAGON;10->Shape.DIAMOND;11->Shape.PENTAGON;12->Shape.STAR;13->Shape.CROSS;else->Shape.SQUARE}
     fun mainSteps(variant:Int)=if(shape(variant)==Shape.SQUARE)3 else 4
-    private fun dir(v:Int,s:Long)=NestedCinema.direction(v,s)
+    fun dir(v:Int,s:Long):NestedCinema.Direction{
+        val config=ShapeDesign.decode(v)
+        val sign=if(s%2L==0L)1 else -1
+        return when(config.movement){
+            1->NestedCinema.Direction(1,0);2->NestedCinema.Direction(-1,0)
+            3->NestedCinema.Direction(0,1);4->NestedCinema.Direction(0,-1)
+            5->NestedCinema.Direction(sign,0);6->NestedCinema.Direction(0,sign)
+            7->listOf(NestedCinema.Direction(1,0),NestedCinema.Direction(0,1),NestedCinema.Direction(-1,0),NestedCinema.Direction(0,-1))[Math.floorMod(s,4L).toInt()]
+            else->NestedCinema.direction(config.preset,s)
+        }
+    }
     data class Roll(val incoming:Incoming,val completed:Int)
     private data class Support(val front:Double,val bottom:Double)
     private fun support(shape:Shape,d:NestedCinema.Direction,quarter:Int):Support{
@@ -92,7 +107,7 @@ object ShapeNesting {
     }
     fun camera(f:CubeFrame,aspect:Double):Camera{
         require(aspect>0)
-        val p=ViewerCinema.phase(f);val az=ViewerCinema.azimuth(f.variant,f.stage,p)
+        val p=ViewerCinema.phase(f);val az=ViewerCinema.azimuth(ShapeDesign.decode(f.variant).preset,f.stage,p)
         val main=NestedCinema.active(f);val next=successor(f)
         val start=max(7.5,5.6/aspect);val middle=start*0.87
         val a=V(main.center.x*0.46,0.0,main.center.z*0.46)

@@ -17,10 +17,10 @@ class CubeContinuum:Scene<CubeFrame>{
     override val descriptor=SceneDescriptor("cube-continuum","Cube Continuum",1)
     private var time=0.0
     var variant=0
-        set(v){require(v in tracks.indices);field=v;reset(0)}
+        set(v){require(ShapeDesign.valid(v));val change=ShapeDesign.decode(field);val next=ShapeDesign.decode(v);field=v;if(change.preset!=next.preset||change.movement!=next.movement)reset(0)}
     var dwellIndex=2
         set(v){require(v in 0..4);field=v;reset(0)}
-    private val track get()=tracks[variant]
+    private val track get()=tracks[ShapeDesign.decode(variant).preset]
     private var cachedStage=-1L;private var cachedVariant=-1;private var cachedTrack:CubeTrack?=null
     private fun stageTrack(stage:Long):CubeTrack {
         if(variant==5)return track
@@ -62,7 +62,7 @@ class CubeContinuum:Scene<CubeFrame>{
     companion object {
         const val LIFT=0.48;const val ROLL=0.48
         val dwells=listOf(0.15,0.3,0.5,0.8,1.2)
-        val tracks=listOf(CubeTrack("Recursive Prism",3,3),CubeTrack("Mirror Nest",4,2),CubeTrack("Alternating Nest",2,4),CubeTrack("Ceramic Cascade",4,4),CubeTrack("Chromatic Depth",5,3),CubeTrack("Classic loop",2,2),CubeTrack("Hexagonal Prism · Honeycomb",2,2),CubeTrack("Triangular Prism · Mosaic",2,2),CubeTrack("Circular Disc · Concentric",2,2),CubeTrack("Octagonal Prism · Faceted",2,2))
+        val tracks=listOf(CubeTrack("Recursive Prism",3,3),CubeTrack("Mirror Nest",4,2),CubeTrack("Alternating Nest",2,4),CubeTrack("Ceramic Cascade",4,4),CubeTrack("Chromatic Depth",5,3),CubeTrack("Classic loop",2,2),CubeTrack("Hexagonal Prism · Honeycomb",2,2),CubeTrack("Triangular Prism · Mosaic",2,2),CubeTrack("Circular Disc · Concentric",2,2),CubeTrack("Octagonal Prism · Faceted",2,2),CubeTrack("Diamond Prism",2,2),CubeTrack("Pentagonal Prism",2,2),CubeTrack("Star Prism",2,2),CubeTrack("Cross Block",2,2))
         private fun smooth(t:Double):Double{val x=t.coerceIn(0.0,1.0);return x*x*(3-2*x)}
     }
 }

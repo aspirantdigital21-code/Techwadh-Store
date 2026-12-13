@@ -4,7 +4,7 @@ import org.junit.Test
 import kotlin.math.*
 
 class ShapeNestingTest{
-    private val variants=listOf(0,1,2,3,4,6,7,8,9)
+    private val variants=listOf(0,1,2,3,4,6,7,8,9,10,11,12,13)
     @Test fun contactAndExactSeat(){
         for(v in variants)for(stage in 0L..15L){
             val steps=ShapeNesting.mainSteps(v)

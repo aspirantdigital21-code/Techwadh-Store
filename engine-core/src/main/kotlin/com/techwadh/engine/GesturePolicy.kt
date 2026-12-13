@@ -5,7 +5,7 @@ import kotlin.math.abs
 enum class GestureZone(val title:String) { LEFT("Left edge"), RIGHT("Right edge"), TOP("Top zone"), CENTER("Middle zone"), BOTTOM("Bottom zone") }
 enum class GestureAction(val title:String) {
     OFF("Disabled"), VOLUME("Sound volume"), SPEED("Playback speed"), CAP("Particle cap / depth"),
-    LOOK("Complete look preset"), PALETTE("Color palette"), BACKGROUND("Background color"), MATERIAL("Material style"), BACKDROP("Backdrop style")
+    LOOK("Complete look preset"), PALETTE("Color palette"), BACKGROUND("Background color"), MATERIAL("Material style"), BACKDROP("Backdrop style"), DESIGN("Choose Design"), SHAPE("Change Shape"), PATTERN("Surface Pattern"), DIRECTION("Movement Direction")
 }
 
 /** Pure policy: all positions are view-local pixels; dp thresholds are supplied by host. */

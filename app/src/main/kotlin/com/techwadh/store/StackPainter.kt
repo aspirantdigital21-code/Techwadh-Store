@@ -225,6 +225,14 @@ class StackPainter:AutoCloseable{
             val y=origin-f.cleared*D.SPACE+.005
             cylinders.add(V(0.0,y,D.TRACK),X*.32,Y*.012,Z*.32,rgb(29,104,155))
         }
+        if(f.bounceAge<.23&&f.status==0&&!f.smashing){
+            val t=f.bounceAge/.23
+            for(i in 0 until 9){
+                val a=i*2*PI/9+f.angle
+                val r=.14+t*.38
+                sphere(V(cos(a)*r,origin-f.cleared*D.SPACE+.025+sin(t*PI)*.15,D.TRACK+sin(a)*r),.043*(1-t*.7),ballColor)
+            }
+        }
         if(f.smashing&&f.status==0){
             for(i in 1..10){
                 val t=i/10.0

@@ -83,7 +83,7 @@ class StackSmash:Scene<StackFrame>{
     }
     fun auto(value:Boolean){automatic=value;held=false}
     fun input(down:Boolean){
-        if(down&&!held&&!automatic&&status!=0){if(status==2){level++}else score=0;startLevel();held=true;return}
+        if(down&&!held&&!automatic&&status!=0){if(status==2){level++}else score=0;startLevel();return}
         held=down
     }
     private fun breakLayer(){

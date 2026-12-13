@@ -22,6 +22,12 @@ class StackSmashTest{
             assertTrue(f.depth.isFinite());assertTrue(f.debris.size<=StackDesign.MAX_DEBRIS*7)
         }
     }
+    @Test fun audioAndMute(){
+        val s=StackSmash();s.parameter=0;s.reset(4);s.auto(true)
+        val audio=ConceptAudioTimeline(4,1f);val mute=ConceptAudioTimeline(4,0f)
+        repeat(120){i->val f=s.snapshot();val ns=i*1_000_000_000L/30;audio.observe(f,ns);mute.observe(f,ns);repeat(4){s.step(0,1.0/120)}}
+        assertTrue(audio.events>0);assertTrue(audio.pcm().any{it!=0.toShort()});assertTrue(mute.pcm().all{it==0.toShort()})
+    }
     @Test fun offlineAuto(){
         val s=StudioSession("stack-smash");s.configureExport(0,0,1.0);s.advanceOffline(120*20)
         val f=s.snapshot() as StackFrame;assertTrue(f.automatic);assertTrue(f.events[5]>0);s.close()

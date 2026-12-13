@@ -142,6 +142,54 @@ for terrain in (0,1):
     pixels.append(tuple(pixel))
 assert pixels[0]!=pixels[1],pixels
 print("PASS: mechanical fountain shader linked and rendered")
+# New mechanical painter must retain a valid exact shader pair.
+source=pathlib.Path("app/src/main/kotlin/com/techwadh/store/StackPainter.kt").read_text()
+shaders=re.findall(r'"""\s*(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
+assert len(shaders)==2
+vs=compile_shader(0x8B31,shaders[0]); fs=compile_shader(0x8B30,shaders[1])
+prog=bind(G,"glCreateProgram",U)()
+for sh in (vs,fs):bind(G,"glAttachShader",None,U,U)(prog,sh)
+bind(G,"glLinkProgram",None,U)(prog)
+status=I()
+bind(G,"glGetProgramiv",None,U,U,C.POINTER(I))(prog,0x8B82,C.byref(status))
+log=C.create_string_buffer(16384)
+bind(G,"glGetProgramInfoLog",None,U,I,C.POINTER(I),P)(prog,len(log),None,log)
+assert status.value,log.value.decode()
+bind(G,"glUseProgram",None,U)(prog)
+loc=bind(G,"glGetUniformLocation",I,U,C.c_char_p)
+for name in (b"uTerrain",b"uShift",b"uVP",b"uEye",b"uFog",b"uStyle"):
+    assert loc(prog,name)>=0,name
+bind(G,"glUniformMatrix4fv",None,I,I,C.c_ubyte,C.POINTER(F))(loc(prog,b"uVP"),1,0,(F*16)(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1))
+bind(G,"glUniform3f",None,I,F,F,F)(loc(prog,b"uEye"),0,0,2)
+bind(G,"glUniform3f",None,I,F,F,F)(loc(prog,b"uFog"),0,0,0)
+bind(G,"glUniform1i",None,I,I)(loc(prog,b"uStyle"),0)
+vao=U();vbo=U()
+bind(G,"glGenVertexArrays",None,I,C.POINTER(U))(1,C.byref(vao))
+bind(G,"glBindVertexArray",None,U)(vao)
+bind(G,"glGenBuffers",None,I,C.POINTER(U))(1,C.byref(vbo))
+bind(G,"glBindBuffer",None,U,U)(0x8892,vbo)
+verts=(F*9)(-1,-1,0,3,-1,0,-1,3,0)
+bind(G,"glBufferData",None,U,C.c_ssize_t,P,U)(0x8892,C.sizeof(verts),verts,0x88E4)
+bind(G,"glVertexAttribPointer",None,U,I,U,C.c_ubyte,I,P)(0,3,0x1406,0,0,None)
+bind(G,"glEnableVertexAttribArray",None,U)(0)
+attr=bind(G,"glVertexAttrib4f",None,U,F,F,F,F)
+attr(1,0,0,1,0)
+for i in range(4):attr(i+2,*[float(i==j) for j in range(4)])
+attr(6,0.8,0.3,0.15,1);attr(7,0.2,0.8,0.3,1)
+bind(G,"glViewport",None,I,I,I,I)(0,0,16,16)
+pixels=[]
+for terrain in (0,1):
+    bind(G,"glUniform1i",None,I,I)(loc(prog,b"uTerrain"),terrain)
+    bind(G,"glClearColor",None,F,F,F,F)(0,0,0,1)
+    bind(G,"glClear",None,U)(0x4000)
+    bind(G,"glDrawArrays",None,U,I,I)(4,0,3)
+    pixel=(C.c_ubyte*4)()
+    bind(G,"glReadPixels",None,I,I,I,I,U,U,P)(8,8,1,1,0x1908,0x1401,pixel)
+    assert bind(G,"glGetError",U)()==0
+    assert max(pixel[:3])>20, ("Black shader output",terrain,list(pixel))
+    pixels.append(tuple(pixel))
+assert pixels[0]!=pixels[1],pixels
+print("PASS: stack game shader linked and rendered")
 # Test the exact new fountain shaders with constant instance attributes.
 source=pathlib.Path("app/src/main/kotlin/com/techwadh/store/FountainPainter.kt").read_text()
 shaders=re.findall(r'"""\s*(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
@@ -285,6 +333,19 @@ for index,(re0,im0,initial,raw,mode) in enumerate(routes):
 bind(G,"glDeleteTextures",None,I,C.POINTER(U))(1,C.byref(tex))
 assert bind(E,"eglMakeCurrent",U,P,P,P,P)(display,surface,surface,ctx)
 bind(E,"eglDestroySurface",U,P,P)(display,large)
+
+# Exact native game HUD shader pair; geometry shader has a separate pixel-readback above.
+source=pathlib.Path("app/src/main/kotlin/com/techwadh/store/StackHud.kt").read_text()
+shaders=re.findall(r'"""\s*(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
+assert len(shaders)==2
+vs=compile_shader(0x8B31,shaders[0]);fs=compile_shader(0x8B30,shaders[1])
+hud=bind(G,"glCreateProgram",U)()
+for sh in (vs,fs):bind(G,"glAttachShader",None,U,U)(hud,sh)
+bind(G,"glLinkProgram",None,U)(hud)
+bind(G,"glGetProgramiv",None,U,U,C.POINTER(I))(hud,0x8B82,C.byref(status))
+bind(G,"glGetProgramInfoLog",None,U,I,C.POINTER(I),P)(hud,len(log),None,log)
+assert status.value,log.value.decode()
+print("PASS: Stack Smash HUD shader linked")
 bind(E,"eglMakeCurrent",U,P,P,P,P)(display,None,None,None)
 bind(E,"eglDestroyContext",U,P,P)(display,ctx)
 bind(E,"eglDestroySurface",U,P,P)(display,surface)

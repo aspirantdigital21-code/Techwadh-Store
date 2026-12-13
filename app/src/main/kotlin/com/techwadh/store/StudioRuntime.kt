@@ -15,7 +15,7 @@ object StudioRuntime {
     private var lastHits=-1L
     private var lastRolls=-1L;private var lastFits=-1L
     private fun clearEvents(){lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1}
-    private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum"->2;else->3}
+    private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum","helix-railway"->2;else->3}
     private var parameter=4
     data class State(val id:String,val playing:Boolean,val speed:Double,val parameter:Int)
     @Synchronized fun initialize(context:Context,id:String){

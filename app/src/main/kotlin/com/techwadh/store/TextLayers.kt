@@ -28,8 +28,8 @@ class TextLayers(private val context:Context,private val preview:FrameLayout,pri
     val all:List<Layer> get()=layers.toList()
     val capacity=12
     private fun live(id:String)=id.startsWith("live-")
-    private fun title()=when(scene){"recursive-squares"->"Recursive Squares";"cube-continuum"->"Cube Continuum";else->"Multiplication Reactor"}
-    private fun display(l:Layer)=when(l.id){"live-title"->title();"live-counter"->counter.ifBlank{when(scene){"recursive-squares"->"1 tile";"cube-continuum"->"0 rolls · 0 fits";else->"6 particles"}};else->l.text}
+    private fun title()=when(scene){"recursive-squares"->"Recursive Squares";"cube-continuum"->"Cube Continuum";"helix-railway"->"Helix Railway";else->"Multiplication Reactor"}
+    private fun display(l:Layer)=when(l.id){"live-title"->title();"live-counter"->counter.ifBlank{when(scene){"recursive-squares"->"1 tile";"cube-continuum"->"0 rolls · 0 fits";"helix-railway"->"24 wagons · 0.0 km/h · 0 turns";else->"6 particles"}};else->l.text}
     private fun liveEnabled(id:String)=prefs.getBoolean("visible-"+scene+"-"+id,true)
     private fun visible(l:Layer)=!live(l.id)||(clean&&liveEnabled(l.id))
     private fun item(l:Layer)=OverlayComposition.Item(l.id,display(l),l.color,l.size,l.x,l.y)

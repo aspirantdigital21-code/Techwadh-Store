@@ -7,6 +7,7 @@ import android.opengl.GLUtils
 import com.techwadh.engine.ParticleFrame
 import com.techwadh.engine.SquareFrame
 import com.techwadh.engine.CubeFrame
+import com.techwadh.engine.RailFrame
 
 /** Cached transparent overlay texture. Canvas draws Unicode and emoji; GLES composites premultiplied alpha. */
 class ExportOverlay(private val w:Int,private val h:Int,private var snapshot:TextLayers.ExportLayers):AutoCloseable{
@@ -37,6 +38,7 @@ class ExportOverlay(private val w:Int,private val h:Int,private var snapshot:Tex
         val count=when(frame){
             is SquareFrame->"${frame.count} tiles  ·  Level ${frame.depth}"
             is ParticleFrame->"${frame.count} / ${frame.limit} particles  ·  ${frame.hits} hits"
+            is RailFrame->java.lang.String.format(java.util.Locale.US,"%d wagons · %.1f km/h · %d turns",frame.wagons,frame.velocity*3.6,frame.turns)
             is CubeFrame->"${frame.rolls} rolls · ${frame.fits} fits · ${frame.phase}"
             else->""
         }

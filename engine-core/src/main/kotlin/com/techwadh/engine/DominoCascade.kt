@@ -9,12 +9,14 @@ data class DominoDesign(val path:Int=0,val model:Int=0,val camera:Int=0,val mode
     init{require(path in paths.indices&&model in models.indices&&camera in cameras.indices&&mode in modes.indices&&direction in 0..1&&scale in scales.indices&&gap in gaps.indices&&palette in 0..1)}
     fun encode()=1000+path+5*(model+6*(camera+4*(mode+2*(direction+2*(scale+5*(gap+3*palette))))))
     companion object{
-        val paths=listOf("Expanding spiral","Wave cascade","Open circular arc","Double sweeping curve","Micro to mega")
+        val paths=listOf("Golden sweep","Ribbon wave","Open crescent","Double arc","Scale runway")
         val models=listOf("Aurora smartphone","Domino tile","Gold ingot","Glass slab","Faceted crystal","Metal plate")
         val cameras=listOf("Cinematic tracking","Macro tracking","Orbit","Overview")
         val modes=listOf("Cinematic loop","Gravity hinge cascade")
         val directions=listOf("Small to large","Large to small")
-        val scales=listOf("4×","8×","20×","40×","80×")
+        val scales=listOf("9% growth","12% growth","15% growth","19% growth","23% growth")
+        val growth=doubleArrayOf(1.09,1.12,1.15,1.19,1.23)
+        val legacyScales=listOf("4×","8×","20×","40×","80×")
         val gaps=listOf("Close","Balanced","Wide")
         val palettes=listOf("Spectrum","Studio colors")
         val counts=listOf(32,48,64,96,144)
@@ -28,19 +30,19 @@ data class DominoDesign(val path:Int=0,val model:Int=0,val camera:Int=0,val mode
         }
     }
 }
-data class DominoFrame(val variant:Int,val parameter:Int,val seconds:Double,val impacts:Long,val tone:Int){
-    init{require(DominoDesign.valid(variant)&&parameter in 0..4&&seconds.isFinite()&&seconds>=0&&impacts>=0&&tone in 0..4)}
+data class DominoFrame(val variant:Int,val parameter:Int,val seconds:Double,val impacts:Long,val tone:Int,val version:Int=1){
+    init{require(DominoDesign.valid(variant)&&parameter in 0..4&&seconds.isFinite()&&seconds>=0&&impacts>=0&&tone in 0..4&&version in 1..2)}
     val design get()=DominoDesign.decode(variant)
-    val label get()=DominoDesign.counts[parameter].toString()+" objects · "+DominoDesign.scales[design.scale]+" size range · "+impacts+" contacts"
+    val label get()=DominoDesign.counts[parameter].toString()+" objects · "+(if(version==1||design.mode==1)DominoDesign.legacyScales[design.scale] else DominoDesign.scales[design.scale])+" · "+impacts+" contacts"
 }
 data class DominoPiece(val x:Double,val z:Double,val size:Double,val yaw:Double)
-data class DominoPose(val piece:DominoPiece,val angle:Double)
+data class DominoPose(val piece:DominoPiece,val angle:Double,val colorIndex:Int=-1)
 data class DominoView(val focus:RailVec,val eye:RailVec,val span:Double)
 
 /** Finite scale gradient, pivoted model poses. Cinematic mode is periodic and
  * gravity mode integrates an ideal hinged body until it contacts its neighbor.
  * It does not pretend to solve free rigid-body collisions. */
-class DominoLayout(val design:DominoDesign,val count:Int){
+class DominoLayout(val design:DominoDesign,val count:Int,val revision:Int=1){
     val ratio=doubleArrayOf(4.0,8.0,20.0,40.0,80.0)[design.scale]
     val spacing=doubleArrayOf(.48,.62,.74)[design.gap]
     val pieces:List<DominoPiece>
@@ -60,7 +62,7 @@ class DominoLayout(val design:DominoDesign,val count:Int){
             val u=i.toDouble()/(count-1)
             val s=1.25*ratio.pow(u-1)
             val heading=when(design.path){
-                0->i*.22
+                0->if(revision==1)i*.22 else u*PI*1.35
                 1->.90*sin(u*PI*4)
                 2->u*PI*1.68
                 3->1.70*sin(u*PI*2)
@@ -68,7 +70,7 @@ class DominoLayout(val design:DominoDesign,val count:Int){
             }
             if(i>0){val prev=p.last();val dist=spacing*(prev.size+s)*.5
                 val h=(yaw+heading)*.5;x+=sin(h)*dist;z+=cos(h)*dist}
-            p.add(DominoPiece(x,z,s,heading));yaw=heading
+            p.add(DominoPiece(x,z,s,heading+if(revision==2)PI else 0.0));yaw=heading
         }
         pieces=p
         var t=.45
@@ -111,7 +113,7 @@ class DominoLayout(val design:DominoDesign,val count:Int){
             val elapsed=t-starts[k]
             val a=if(design.mode==0)tiltLimit*smooth(elapsed/falls[k])
                 else if(elapsed>=falls[k])tiltLimit else gravityAngle(pieces[i].size,elapsed)
-            result.add(DominoPose(pieces[i],a*(if(design.direction==0)1 else -1)))
+            result.add(DominoPose(pieces[i],a*(if((design.direction==0)==(revision==1))1 else -1)))
         }
         return result
     }
@@ -143,7 +145,7 @@ class DominoLayout(val design:DominoDesign,val count:Int){
         val wide=if(design.camera==0)(.5+.5*cos(phase)).pow(5) else 0.0
         val target=center*(1-wide)+overview*wide
         val zoom=max(s*(if(design.camera==0)7.4 else 4.7),.12)*(1-wide)+span*1.10*wide
-        val heading=a.yaw+(b.yaw-a.yaw)*f+.83
+        val heading=if(revision==2)-2.45 else a.yaw+(b.yaw-a.yaw)*f+.83
         val dir=RailVec(sin(heading),0.0,cos(heading))
         return DominoView(target,target+dir*(zoom*.94)+RailVec(0.0,zoom*.67,0.0),zoom)
     }
@@ -155,11 +157,12 @@ class DominoCascade:Scene<DominoFrame>{
     var parameter=2
         set(value){require(value in 0..4);field=value;rebuild()}
     private var time=0.0
-    private var layout=DominoLayout(DominoDesign.decode(variant),DominoDesign.counts[parameter])
-    private fun rebuild(){layout=DominoLayout(DominoDesign.decode(variant),DominoDesign.counts[parameter]);time=0.0}
+    private var layout=DominoLayout(DominoDesign.decode(variant),DominoDesign.counts[parameter],2)
+    private var journey=DominoJourney(DominoDesign.decode(variant),DominoDesign.counts[parameter])
+    private fun rebuild(){layout=DominoLayout(DominoDesign.decode(variant),DominoDesign.counts[parameter],2);journey=DominoJourney(DominoDesign.decode(variant),DominoDesign.counts[parameter]);time=0.0}
     override fun reset(seed:Long){time=0.0}
     override fun step(tick:Long,dtSeconds:Double){time+=dtSeconds.coerceIn(0.0,.05)}
-    override fun snapshot():DominoFrame{val (n,t)=layout.contacts(time);return DominoFrame(variant,parameter,time,n,t)}
+    override fun snapshot():DominoFrame{val (n,t)=if(DominoDesign.decode(variant).mode==0)journey.contacts(time) else layout.contacts(time);return DominoFrame(variant,parameter,time,n,t,2)}
     override fun close()=Unit
 }
 object DominoAudio{

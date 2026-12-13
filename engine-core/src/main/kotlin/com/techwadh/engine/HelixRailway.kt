@@ -25,8 +25,9 @@ data class RailFrame(val variant:Int,val wagons:Int,val distance:Double,val velo
     val bodyLength get()=if(upgraded)listOf(2.40,2.80,3.20)[design.length] else HelixRailway.CAR_LENGTH
     val spacing get()=if(upgraded)bodyLength+.58 else HelixRailway.CAR_SPACING
     val bogieOffset get()=if(upgraded)bodyLength*.32 else HelixRailway.BOGIE_OFFSET
-    val turns get()=floor(distance/profile.turnLength).toLong()
-    val localDistance get()=distance-turns*profile.turnLength
+    val routeLength get()=if(design.route==0)profile.turnLength else RailRoutes.length(design.route)
+    val turns get()=floor(distance/routeLength).toLong()
+    val localDistance get()=distance-turns*routeLength
     val descent get()=distance/profile.turnLength*profile.pitch
 }
 data class RailCamera(val eye:RailVec,val target:RailVec)
@@ -46,7 +47,8 @@ class HelixRailway:Scene<RailFrame>{
         require(dtSeconds.isFinite()&&dtSeconds in 0.0..0.05)
         val p=profiles[RailDesign.decode(variant).environment]
         // Powered locomotive with gravitational grade assistance and continuous braking.
-        val gravity=9.81*p.slope/p.arcPerRadian
+        val route=RailDesign.decode(variant).route
+        val gravity=if(route==0)9.81*p.slope/p.arcPerRadian else -9.81*RailRoutes.bogie(route,distance).forward.y
         val drag=0.12+0.018*velocity*velocity
         val traction=(p.cruise-velocity)*1.45
         val acceleration=(gravity-drag+traction).coerceIn(-3.0,2.4)
@@ -56,7 +58,7 @@ class HelixRailway:Scene<RailFrame>{
     }
     override fun snapshot():RailFrame{
         val p=profiles[RailDesign.decode(variant).environment]
-        return RailFrame(variant,wagonCounts[lengthIndex],distance,velocity,floor(distance/(p.turnLength/24)).toLong())
+        return RailFrame(variant,wagonCounts[lengthIndex],distance,velocity,floor(distance/(if(RailDesign.decode(variant).route==0)p.turnLength/24 else 2.5)).toLong())
     }
     override fun close(){reset(0)}
     companion object{
@@ -102,12 +104,22 @@ class HelixRailway:Scene<RailFrame>{
         }
         fun camera(f:RailFrame,aspect:Double):RailCamera{
             require(aspect>0)
+            if(f.design.route!=0)return RailRoutes.camera(f,aspect)
             val p=f.profile;val s=f.localDistance
             val head=point(p,s);val mid=point(p,s-f.wagons*f.spacing*.48)
             val a=p.handedness*s/p.arcPerRadian
             val radial=RailVec(cos(a),0.0,sin(a))
             val t=tangent(p,s)
             val width=max(1.0,0.95/aspect)
+            if(f.design.camera!=0){
+                val q=bogie(p,s);val c=bogie(p,s-f.spacing*2)
+                return when(f.design.camera){
+                    1->RailCamera(mid+RailVec(p.radius*2.1*width,p.radius*2.8*width,p.radius*2.1*width),mid)
+                    2->RailCamera(head+q.up*1.90+q.forward*(f.bodyLength*.57),point(p,s+12)+q.up*1.5)
+                    3->RailCamera(c.center+c.right*2.2+c.up*.64-c.forward*1.2,c.center+c.up*.30+c.forward*.4)
+                    else->RailCamera(c.center+c.right*.62+c.up*1.36,c.center+c.right*20.0+c.forward*8.0+c.up*1.4)
+                }
+            }
             return when(p.camera){
                 1->RailCamera(head+radial*7.5+t*(-7.0)+RailVec(0.0,4.0,0.0),head+t*2.2)
                 2->RailCamera(RailVec(p.radius*1.35*width,mid.y+p.radius*2.75*width,p.radius*1.65*width),RailVec(0.0,mid.y,0.0))

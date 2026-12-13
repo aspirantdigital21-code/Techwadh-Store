@@ -161,11 +161,15 @@ class MainActivity : Activity() {
     private var railStudioRow:View?=null
     private var railLength=1
     private var railStock=0
-    private fun selectedVariant()=when(sceneId){"cube-continuum"->shapeDesign.encode();"helix-railway"->RailDesign(variant,railLength,railStock).encode();else->variant}
+    private var railRoute=1
+    private var railCamera=0
+    private var railEngine=0
+    private fun selectedVariant()=when(sceneId){"cube-continuum"->shapeDesign.encode();"helix-railway"->RailDesign(variant,railLength,railStock,railRoute,railCamera,railEngine).encode();else->variant}
     private fun loadDesign(){
         val prefs=getSharedPreferences("studio",MODE_PRIVATE)
         variant=prefs.getInt("variant-"+sceneId,0).coerceIn(0,variants().lastIndex)
         railLength=prefs.getInt("rail-body-length",1).coerceIn(0,2);railStock=prefs.getInt("rail-stock",0).coerceIn(0,2)
+        railRoute=prefs.getInt("rail-route-v3",1).coerceIn(RailDesign.routes.indices);railCamera=prefs.getInt("rail-camera-v3",0).coerceIn(RailDesign.cameras.indices);railEngine=prefs.getInt("rail-engine-v3",0).coerceIn(RailDesign.engines.indices)
         if(sceneId=="cube-continuum"){
             shapeDesign=runCatching{ShapeDesign.decode(prefs.getInt("shape-design-v1",variant))}.getOrDefault(ShapeDesign(variant))
             variant=shapeDesign.preset
@@ -175,7 +179,7 @@ class MainActivity : Activity() {
     private fun refreshDesign(){
         designSummary?.text=if(sceneId=="cube-continuum"&&variant!=5)
             variants()[variant]+" · "+ShapeDesign.materials[shapeDesign.material]+" · "+ShapeDesign.patterns[shapeDesign.pattern]+" · "+ShapeDesign.modes[shapeDesign.mode]
-            else if(sceneId=="helix-railway")variants()[variant]+" · "+RailDesign.lengths[railLength]+" · "+RailDesign.stocks[railStock] else "Design · "+variants()[variant]
+            else if(sceneId=="helix-railway")RailDesign.routes[railRoute]+" · "+RailDesign.cameras[railCamera]+" · "+RailDesign.engines[railEngine]+" · "+RailDesign.lengths[railLength]+" · "+RailDesign.stocks[railStock] else "Design · "+variants()[variant]
         shapeStudioRow?.visibility=if(sceneId=="cube-continuum")View.VISIBLE else View.GONE
         railStudioRow?.visibility=if(sceneId=="helix-railway")View.VISIBLE else View.GONE
     }
@@ -197,11 +201,15 @@ class MainActivity : Activity() {
             form.addView(label(title,14f,ink))
             return Spinner(this).apply{adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,values);setSelection(initial);form.addView(this)}
         }
+        val route=selector("Route geometry",RailDesign.routes,railRoute)
+        val camera=selector("Camera",RailDesign.cameras,railCamera)
+        val engine=selector("Locomotive",RailDesign.engines,railEngine)
         val length=selector("Individual wagon body length",RailDesign.lengths,railLength)
         val stock=selector("Rolling stock",RailDesign.stocks,railStock)
-        android.app.AlertDialog.Builder(this).setTitle("Railway Studio").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->
+        android.app.AlertDialog.Builder(this).setTitle("Railway Studio").setView(ScrollView(this).apply{addView(form)}).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->
             railLength=length.selectedItemPosition;railStock=stock.selectedItemPosition
-            getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("rail-body-length",railLength).putInt("rail-stock",railStock).apply()
+            railRoute=route.selectedItemPosition;railCamera=camera.selectedItemPosition;railEngine=engine.selectedItemPosition
+            getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("rail-body-length",railLength).putInt("rail-stock",railStock).putInt("rail-route-v3",railRoute).putInt("rail-camera-v3",railCamera).putInt("rail-engine-v3",railEngine).apply()
             refreshDesign();val encoded=selectedVariant();send{it.setVariant(encoded)}
         }.show()
     }
@@ -545,7 +553,7 @@ class MainActivity : Activity() {
         val studioRow=row();shapeStudioRow=studioRow
         action(studioRow,"Shape Studio · Customize"){shapeStudio()}
         val railwayRow=row();railStudioRow=railwayRow
-        action(railwayRow,"Railway Studio · Wagon length & type"){railSettings()}
+        action(railwayRow,"Railway Studio · Route / Camera / Train"){railSettings()}
         refreshDesign()
         library.setOnClickListener{
             choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum","08 · Helix Railway"),sceneIndex()){i->

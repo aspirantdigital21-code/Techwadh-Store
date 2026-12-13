@@ -28,7 +28,7 @@ class HelixRailwayTest{
         }
     }
     @Test fun deterministicGovernorAndLongRun(){
-        for(v in HelixRailway.profiles.indices){
+        for(v in 0..4){
             val a=HelixRailway();val b=HelixRailway();a.variant=v;b.variant=v;a.lengthIndex=4;b.lengthIndex=4
             var last=0.0;var joints=0L
             repeat(120*180){i->a.step(i.toLong(),1.0/120);b.step(i.toLong(),1.0/120)
@@ -39,11 +39,24 @@ class HelixRailwayTest{
         }
     }
     @Test fun originRebaseCameraContinuity(){
-        for(v in HelixRailway.profiles.indices){
+        for(v in 0..4){
             val p=HelixRailway.profiles[v];val a=RailFrame(v,48,p.turnLength-1e-5,5.0,23);val b=a.copy(distance=p.turnLength+1e-5,joints=24)
             val ca=HelixRailway.camera(a,9.0/16);val cb=HelixRailway.camera(b,9.0/16)
             val shift=RailVec(0.0,p.pitch,0.0)
             assertTrue((ca.eye+shift-cb.eye).norm()<.001);assertTrue((ca.target+shift-cb.target).norm()<.001)
+        }
+    }
+    @Test fun premiumDesigns(){
+        for(env in 0..9)for(length in 0..2)for(stock in 0..2){
+            val d=RailDesign(env,length,stock);assertEquals(d,RailDesign.decode(d.encode()))
+            val s=StudioSession("helix-railway");s.configureExport(4,d.encode(),1.0)
+            val f=s.snapshot() as RailFrame
+            for(i in 0 until f.wagons){
+                val a=HelixRailway.car(f.profile,HelixRailway.carDistance(f,i),f.bogieOffset)
+                val b=HelixRailway.car(f.profile,HelixRailway.carDistance(f,i+1),f.bogieOffset)
+                assertTrue((a.center-b.center).norm()>f.bodyLength+.25)
+            }
+            s.close()
         }
     }
     @Test fun sessionAndAudio(){

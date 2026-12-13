@@ -18,8 +18,13 @@ data class RailProfile(val name:String,val radius:Double,val pitch:Double,val ha
     val turnLength=arcPerRadian*2*PI
 }
 data class RailFrame(val variant:Int,val wagons:Int,val distance:Double,val velocity:Double,val joints:Long){
-    init{require(variant in HelixRailway.profiles.indices&&wagons in HelixRailway.wagonCounts&&distance.isFinite()&&distance>=0&&velocity.isFinite()&&velocity>=0&&joints>=0)}
-    val profile get()=HelixRailway.profiles[variant]
+    init{require(RailDesign.valid(variant)&&wagons in HelixRailway.wagonCounts&&distance.isFinite()&&distance>=0&&velocity.isFinite()&&velocity>=0&&joints>=0)}
+    val design get()=RailDesign.decode(variant)
+    val upgraded get()=variant>=100
+    val profile get()=HelixRailway.profiles[design.environment]
+    val bodyLength get()=if(upgraded)listOf(2.40,2.80,3.20)[design.length] else HelixRailway.CAR_LENGTH
+    val spacing get()=if(upgraded)bodyLength+.58 else HelixRailway.CAR_SPACING
+    val bogieOffset get()=if(upgraded)bodyLength*.32 else HelixRailway.BOGIE_OFFSET
     val turns get()=floor(distance/profile.turnLength).toLong()
     val localDistance get()=distance-turns*profile.turnLength
     val descent get()=distance/profile.turnLength*profile.pitch
@@ -33,13 +38,13 @@ class HelixRailway:Scene<RailFrame>{
     private var distance=0.0
     private var velocity=0.0
     var variant=0
-        set(value){require(value in profiles.indices);if(field!=value){field=value;reset(0)}}
+        set(value){require(RailDesign.valid(value));if(field!=value){field=value;reset(0)}}
     var lengthIndex=2
         set(value){require(value in wagonCounts.indices);field=value}
     override fun reset(seed:Long){distance=0.0;velocity=0.0}
     override fun step(tick:Long,dtSeconds:Double){
         require(dtSeconds.isFinite()&&dtSeconds in 0.0..0.05)
-        val p=profiles[variant]
+        val p=profiles[RailDesign.decode(variant).environment]
         // Powered locomotive with gravitational grade assistance and continuous braking.
         val gravity=9.81*p.slope/p.arcPerRadian
         val drag=0.12+0.018*velocity*velocity
@@ -50,7 +55,7 @@ class HelixRailway:Scene<RailFrame>{
         velocity=next
     }
     override fun snapshot():RailFrame{
-        val p=profiles[variant]
+        val p=profiles[RailDesign.decode(variant).environment]
         return RailFrame(variant,wagonCounts[lengthIndex],distance,velocity,floor(distance/(p.turnLength/24)).toLong())
     }
     override fun close(){reset(0)}
@@ -66,7 +71,12 @@ class HelixRailway:Scene<RailFrame>{
             RailProfile("Copper Canyon · Chase",9.2,4.5,-1,7.0,1),
             RailProfile("Glacier Express · High angle",8.0,4.2,1,5.2,2),
             RailProfile("Neon Viaduct · Low angle",9.8,4.8,-1,7.4,3),
-            RailProfile("Skyline Cargo · Orbit",10.6,5.0,1,6.8,4))
+            RailProfile("Skyline Cargo · Orbit",10.6,5.0,1,6.8,4),
+            RailProfile("Hill Station · Pine Valley",10.8,4.4,1,6.0,0),
+            RailProfile("Coastal Cliffs · Ocean",11.4,4.7,-1,6.8,1),
+            RailProfile("Desert Mesa · Sunset",11.8,5.1,1,6.5,2),
+            RailProfile("Tropical Falls · Jungle",10.5,4.6,-1,5.8,0),
+            RailProfile("Autumn Highlands · Stone Viaduct",11.0,4.8,1,6.3,4))
         /** s increases downhill. Track y is top of rail, not the ballast. */
         fun point(p:RailProfile,s:Double,radial:Double=0.0):RailVec{
             val a=p.handedness*s/p.arcPerRadian
@@ -82,18 +92,18 @@ class HelixRailway:Scene<RailFrame>{
         }
         fun bogie(p:RailProfile,s:Double)=basis(point(p,s),tangent(p,s))
         /** Each car body spans the chord between independently tracked bogies. */
-        fun car(p:RailProfile,s:Double):RailPose{
-            val a=point(p,s-BOGIE_OFFSET);val b=point(p,s+BOGIE_OFFSET)
+        fun car(p:RailProfile,s:Double,offset:Double=BOGIE_OFFSET):RailPose{
+            val a=point(p,s-offset);val b=point(p,s+offset)
             return basis((a+b)*0.5,b-a)
         }
         fun carDistance(f:RailFrame,index:Int):Double{
             require(index in 0..f.wagons)
-            return f.localDistance-index*CAR_SPACING
+            return f.localDistance-index*f.spacing
         }
         fun camera(f:RailFrame,aspect:Double):RailCamera{
             require(aspect>0)
             val p=f.profile;val s=f.localDistance
-            val head=point(p,s);val mid=point(p,s-f.wagons*CAR_SPACING*.48)
+            val head=point(p,s);val mid=point(p,s-f.wagons*f.spacing*.48)
             val a=p.handedness*s/p.arcPerRadian
             val radial=RailVec(cos(a),0.0,sin(a))
             val t=tangent(p,s)

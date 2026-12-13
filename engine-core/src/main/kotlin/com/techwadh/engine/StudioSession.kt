@@ -34,7 +34,7 @@ class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
         }
     }
     fun configureExport(parameter:Int,variant:Int,speed:Double){this.parameter(parameter);this.variant(variant);this.speed=speed;reset();playing=true}
-    fun variant(index:Int){val s=active;require(if(s is CubeContinuum)ShapeDesign.valid(index) else index in 0..4);if(s is HelixRailway&&s.variant!=index){s.variant=index;clock.reset()};if(s is ParticleReactor&&s.variant!=index){s.variant=index;reset()};if(s is CubeContinuum&&s.variant!=index){val old=ShapeDesign.decode(s.variant);val next=ShapeDesign.decode(index);s.variant=index;if(old.preset!=next.preset||old.movement!=next.movement||old.mode!=next.mode)clock.reset()}}
+    fun variant(index:Int){val s=active;require(when(s){is CubeContinuum->ShapeDesign.valid(index);is HelixRailway->RailDesign.valid(index);else->index in 0..4});if(s is HelixRailway&&s.variant!=index){s.variant=index;clock.reset()};if(s is ParticleReactor&&s.variant!=index){s.variant=index;reset()};if(s is CubeContinuum&&s.variant!=index){val old=ShapeDesign.decode(s.variant);val next=ShapeDesign.decode(index);s.variant=index;if(old.preset!=next.preset||old.movement!=next.movement||old.mode!=next.mode)clock.reset()}}
     private fun step(t:Long,dt:Double){if(playing)checkNotNull(active).step(t,dt*speed)}
     fun advanceLive(ns:Long){if(playing)clock.advanceLive(ns,::step)}
     fun advanceOffline(ticks:Int){if(playing)clock.advanceOffline(ticks,::step)}

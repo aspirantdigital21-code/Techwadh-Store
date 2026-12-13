@@ -34,7 +34,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
     private var sampleStart=0L;private var sampleFrames=0;private var sampleWorst=0.0
     private var stats="";private var reportedDepth=-1
     fun setLook(value:StudioLook){look=value}
-    fun setVariant(value:Int){variant=if(StudioRuntime.state().id=="cube-continuum"&&com.techwadh.engine.ShapeDesign.valid(value))value else value.coerceIn(0,4);StudioRuntime.variant(variant);last=0}
+    fun setVariant(value:Int){variant=when(StudioRuntime.state().id){"cube-continuum"->if(com.techwadh.engine.ShapeDesign.valid(value))value else 0;"helix-railway"->if(com.techwadh.engine.RailDesign.valid(value))value else 100;else->value.coerceIn(0,4)};StudioRuntime.variant(variant);last=0}
     fun setPlaying(value:Boolean){StudioRuntime.play(value);last=0}
     fun setDepth(value:Int){StudioRuntime.parameter(value);last=0}
     fun setSpeed(value:Double){StudioRuntime.speed(value)}

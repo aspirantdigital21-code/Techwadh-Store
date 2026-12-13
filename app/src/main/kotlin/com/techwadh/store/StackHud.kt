@@ -60,10 +60,12 @@ class StackHud:AutoCloseable{
             if(f.status!=0){
                 rect(W*.10f,H*.43f,W*.90f,H*.60f,dark,20f)
                 text(if(f.status==2)"LEVEL COMPLETE" else "STACK CRASH",W*.5f,H*.49f,24f,if(f.status==2)green else fire)
-                text(if(f.automatic)"Next run automatically" else  if(f.status==2)"Tap to continue" else "Tap to retry",W*.5f,H*.55f,17f)
+                if(!f.automatic)text(if(f.status==2)"Tap to continue" else "Tap to retry",W*.5f,H*.55f,17f)
             }
-            rect(W*.12f,H-47,W*.88f,H-14,dark,14f)
-            text(if(f.automatic)"AUTO · CINEMATIC RUN" else  "HOLD TO SMASH  •  RELEASE TO BOUNCE",W*.5f,H-25,if(f.automatic)15f else 12f)
+            if(!f.automatic){
+                rect(W*.12f,H-47,W*.88f,H-14,dark,14f)
+                text("HOLD TO SMASH  •  RELEASE TO BOUNCE",W*.5f,H-25,12f)
+            }
             if(new)GLUtils.texImage2D(G.GL_TEXTURE_2D,0,b,0)else GLUtils.texSubImage2D(G.GL_TEXTURE_2D,0,0,0,b)
         }
         G.glUseProgram(program);G.glBindVertexArray(vao);G.glUniform1i(G.glGetUniformLocation(program,"image"),0)

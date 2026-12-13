@@ -48,7 +48,7 @@ class ShapeNestingTest{
     }
     @Test fun allNewVariantsAvailableInSession(){
         val session=StudioSession("cube-continuum")
-        for(v in variants){session.configureExport(2,v,1.0);session.advanceOffline(120);val f=session.snapshot() as CubeFrame;assertEquals(v,f.variant);assertEquals(ShapeNesting.MARKER,f.trackD)}
+        for(v in variants){session.configureExport(2,v,1.0);session.advanceOffline(120);val f=session.snapshot() as CubeFrame;assertEquals(v,f.variant);assertEquals(ShapeNesting.MOTION_V2,f.trackD)}
         session.close()
     }
 }

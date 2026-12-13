@@ -17,7 +17,7 @@ class CubeContinuum:Scene<CubeFrame>{
     override val descriptor=SceneDescriptor("cube-continuum","Cube Continuum",1)
     private var time=0.0
     var variant=0
-        set(v){require(ShapeDesign.valid(v));val change=ShapeDesign.decode(field);val next=ShapeDesign.decode(v);field=v;if(change.preset!=next.preset||change.movement!=next.movement)reset(0)}
+        set(v){require(ShapeDesign.valid(v));val change=ShapeDesign.decode(field);val next=ShapeDesign.decode(v);field=v;if(change.preset!=next.preset||change.movement!=next.movement||change.mode!=next.mode)reset(0)}
     var dwellIndex=2
         set(v){require(v in 0..4);field=v;reset(0)}
     private val track get()=tracks[ShapeDesign.decode(variant).preset]
@@ -34,7 +34,7 @@ class CubeContinuum:Scene<CubeFrame>{
     override fun reset(seed:Long){time=0.0}
     override fun step(tick:Long,dtSeconds:Double){require(dtSeconds.isFinite()&&dtSeconds in 0.0..0.05);time+=dtSeconds}
     override fun snapshot():CubeFrame {
-        if(variant!=5)return ShapeNesting.frame(time,variant,dwell)
+        if(variant!=5)return ContinuumModes.frame(time,variant,dwellIndex)
         val cycles=floor(time/cycleSeconds).toLong()
         val stageTrack=stageTrack(cycles);val cells=stageTrack.cells
         val local=(time-cycles*cycleSeconds).coerceAtLeast(0.0)

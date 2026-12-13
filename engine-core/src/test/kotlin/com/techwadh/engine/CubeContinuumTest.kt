@@ -13,7 +13,7 @@ class CubeContinuumTest {
             repeat(120*120){i->
                 a.step(i.toLong(),1.0/120);b.step(i.toLong(),1.0/120)
                 val f=a.snapshot();assertEquals(f,b.snapshot())
-                assertEquals(0,f.trackW);assertEquals(ShapeNesting.MARKER,f.trackD);assertFalse(f.classic)
+                assertEquals(0,f.trackW);assertEquals(ShapeNesting.MOTION_V2,f.trackD);assertFalse(f.classic)
                 assertTrue(f.fits>=fits&&f.rolls>=rolls&&f.stage>=stage);fits=f.fits;rolls=f.rolls;stage=f.stage
                 assertTrue(f.local in 0f..1f);seen.add(f.phase)
                 if(f.phase=="Fit"||f.phase=="Fitted"||f.phase=="Zoom"){assertEquals(0f,f.x,0f);assertEquals(0f,f.z,0f);assertEquals(0f,f.degrees,0f)}

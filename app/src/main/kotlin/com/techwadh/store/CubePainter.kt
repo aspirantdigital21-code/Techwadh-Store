@@ -8,6 +8,8 @@ import com.techwadh.engine.CubeFrame
 import com.techwadh.engine.NestedCube
 import com.techwadh.engine.NestedCinema
 import com.techwadh.engine.ViewerCinema
+import com.techwadh.engine.ShapeNesting
+import com.techwadh.engine.ShapeMesh
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.*
@@ -17,6 +19,10 @@ import kotlin.math.*
 class CubePainter:AutoCloseable{
     private var program=0;private var vao=0;private var vbo=0
     private var modelLoc=-1;private var vpLoc=-1;private var colorLoc=-1;private var eyeLoc=-1;private var styleLoc=-1;private var detailLoc=-1;private var ballLoc=-1;private var contactLoc=-1
+    private data class MeshBuffer(val vao:Int,val vbo:Int,val vertices:Int)
+    private data class ShapeBuffers(val body:MeshBuffer,val panels:MeshBuffer)
+    private val shapeBuffers=HashMap<ShapeNesting.Shape,ShapeBuffers>()
+    private var premiumLoc=-1
     private val shellRoot=FloatArray(16)
     private val model=FloatArray(16);private val view=FloatArray(16);private val projection=FloatArray(16);private val vp=FloatArray(16)
     fun initialize(){
@@ -28,7 +34,7 @@ class CubePainter:AutoCloseable{
         """.trimIndent())
         val fs=try{shader(G.GL_FRAGMENT_SHADER, """#version 300 es
             precision highp float;precision highp int;
-            in vec3 normal;in vec3 world;in vec3 local;uniform vec3 uColor,uEye,uBall;uniform int uStyle,uDetail;uniform vec4 uContact;out vec4 frag;
+            in vec3 normal;in vec3 world;in vec3 local;uniform vec3 uColor,uEye,uBall;uniform int uStyle,uDetail,uPremium;uniform vec4 uContact;out vec4 frag;
             void main(){
                 vec3 n=normalize(normal);vec3 l=normalize(vec3(-0.6,1.0,0.45));vec3 v=normalize(uEye-world);
                 float diffuse=max(dot(n,l),0.0);float spec=pow(max(dot(n,normalize(l+v)),0.0),32.0);
@@ -39,8 +45,15 @@ class CubePainter:AutoCloseable{
                 if(uDetail>0){
                     vec3 q=abs(local);vec2 uv=q.x>q.y&&q.x>q.z?local.yz:(q.y>q.z?local.xz:local.xy);
                     float cells=float(uDetail);vec2 grid=abs(fract((uv+0.5)*cells)-0.5);
-                    float line=smoothstep(0.40,0.49,max(grid.x,grid.y));
+                    float edge=max(grid.x,grid.y);float aa=max(fwidth(edge),0.012);
+                    float line=smoothstep(0.43-aa,0.43+aa,edge);
                     c*=1.0-0.23*line;c+=vec3(0.07)*(1.0-line)*spec;
+                }
+                if(uPremium==1){
+                    float rim=pow(1.0-max(dot(n,v),0.0),3.0);
+                    float fill=max(dot(n,normalize(vec3(0.65,0.5,-0.7))),0.0);
+                    c+=uColor*fill*0.10+vec3(rim*0.035);
+                    c*=0.91+0.09*max(n.y,0.0);
                 }
                 if(uDetail==0&&n.y>0.2){
                     float dist=length((world.xz-uBall.xz)*vec2(1.0,0.9));
@@ -56,7 +69,7 @@ class CubePainter:AutoCloseable{
         """.trimIndent())}catch(e:Exception){G.glDeleteShader(vs);throw e}
         program=G.glCreateProgram();G.glAttachShader(program,vs);G.glAttachShader(program,fs);G.glLinkProgram(program)
         G.glDeleteShader(vs);G.glDeleteShader(fs);val n=IntArray(1);G.glGetProgramiv(program,G.GL_LINK_STATUS,n,0);check(n[0]!=0){G.glGetProgramInfoLog(program)}
-        modelLoc=G.glGetUniformLocation(program,"uModel");vpLoc=G.glGetUniformLocation(program,"uVP");colorLoc=G.glGetUniformLocation(program,"uColor");eyeLoc=G.glGetUniformLocation(program,"uEye");styleLoc=G.glGetUniformLocation(program,"uStyle");detailLoc=G.glGetUniformLocation(program,"uDetail");ballLoc=G.glGetUniformLocation(program,"uBall");contactLoc=G.glGetUniformLocation(program,"uContact")
+        modelLoc=G.glGetUniformLocation(program,"uModel");vpLoc=G.glGetUniformLocation(program,"uVP");colorLoc=G.glGetUniformLocation(program,"uColor");eyeLoc=G.glGetUniformLocation(program,"uEye");styleLoc=G.glGetUniformLocation(program,"uStyle");detailLoc=G.glGetUniformLocation(program,"uDetail");ballLoc=G.glGetUniformLocation(program,"uBall");contactLoc=G.glGetUniformLocation(program,"uContact");premiumLoc=G.glGetUniformLocation(program,"uPremium")
         // Six faces projected to a rounded box, with geometric bevel normals.
         val mesh=ArrayList<Float>()
         val coords=floatArrayOf(-0.5f,-0.445f,0.445f,0.5f)
@@ -80,6 +93,8 @@ class CubePainter:AutoCloseable{
     }
     fun draw(f:CubeFrame,w:Int,h:Int,look:StudioLook){
         check(program!=0)
+        if(f.trackD==ShapeNesting.MARKER&&f.trackW==0){drawShape(f,w,h,look);return}
+        G.glUseProgram(program);G.glUniform1i(premiumLoc,0)
         if(f.trackW==0&&f.trackD in -2..-1){drawCinema(f,w,h,look);return}
         if(f.trackW==0&&f.trackD==0){drawNested(f,w,h,look);return}
         val t=com.techwadh.engine.CubeTrack("",f.trackW,f.trackD);val cx=t.w/2f;val cz=t.d/2f
@@ -187,6 +202,69 @@ class CubePainter:AutoCloseable{
         G.glUniform4f(contactLoc,0f,0f,1f,0f)
         G.glBindVertexArray(0);G.glDisable(G.GL_DEPTH_TEST)
     }
+    private fun uploadShape(data:FloatArray):MeshBuffer{
+        val names=IntArray(1)
+        G.glGenVertexArrays(1,names,0);val a=names[0]
+        G.glGenBuffers(1,names,0);val b=names[0]
+        try{
+            check(a!=0&&b!=0){"Shape mesh allocation failed"}
+            val bytes=ByteBuffer.allocateDirect(data.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            bytes.put(data);bytes.flip()
+            G.glBindVertexArray(a);G.glBindBuffer(G.GL_ARRAY_BUFFER,b)
+            G.glBufferData(G.GL_ARRAY_BUFFER,data.size*4,bytes,G.GL_STATIC_DRAW)
+            G.glVertexAttribPointer(0,3,G.GL_FLOAT,false,24,0);G.glEnableVertexAttribArray(0)
+            G.glVertexAttribPointer(1,3,G.GL_FLOAT,false,24,12);G.glEnableVertexAttribArray(1)
+            check(G.glGetError()==G.GL_NO_ERROR){"Shape mesh upload failed"}
+            return MeshBuffer(a,b,data.size/6)
+        }catch(e:Exception){if(a!=0)G.glDeleteVertexArrays(1,intArrayOf(a),0);if(b!=0)G.glDeleteBuffers(1,intArrayOf(b),0);throw e}
+        finally{G.glBindVertexArray(0);G.glBindBuffer(G.GL_ARRAY_BUFFER,0)}
+    }
+    private fun dispose(b:MeshBuffer){G.glDeleteVertexArrays(1,intArrayOf(b.vao),0);G.glDeleteBuffers(1,intArrayOf(b.vbo),0)}
+    private fun buffers(shape:ShapeNesting.Shape):ShapeBuffers=shapeBuffers.getOrPut(shape){
+        val mesh=ShapeMesh.build(shape);val body=uploadShape(mesh.body)
+        try{ShapeBuffers(body,uploadShape(mesh.panels))}catch(e:Exception){dispose(body);throw e}
+    }
+    private fun shapeModel(b:MeshBuffer,c:Int){
+        G.glBindVertexArray(b.vao);G.glUniformMatrix4fv(modelLoc,1,false,model,0)
+        G.glUniform3f(colorLoc,Color.red(c)/255f,Color.green(c)/255f,Color.blue(c)/255f)
+        G.glDrawArrays(G.GL_TRIANGLES,0,b.vertices)
+    }
+    private fun drawShape(f:CubeFrame,w:Int,h:Int,look:StudioLook){
+        val aspect=w.toDouble()/h.coerceAtLeast(1);val cam=ShapeNesting.camera(f,aspect)
+        val shape=ShapeNesting.shape(f.variant);val mesh=buffers(shape)
+        val eye=cam.eye;val target=cam.target
+        Matrix.setLookAtM(view,0,eye.x.toFloat(),eye.y.toFloat(),eye.z.toFloat(),target.x.toFloat(),target.y.toFloat(),target.z.toFloat(),0f,1f,0f)
+        val scale=if(f.phase=="Zoom")NestedCube.zoomScale(f.local) else 1f
+        Matrix.perspectiveM(projection,0,43f,aspect.toFloat(),0.045f*scale,200f)
+        Matrix.multiplyMM(vp,0,projection,0,view,0)
+        G.glEnable(G.GL_DEPTH_TEST);G.glDepthMask(true);G.glClearDepthf(1f);G.glClear(G.GL_DEPTH_BUFFER_BIT);G.glDisable(G.GL_CULL_FACE)
+        G.glUseProgram(program);G.glUniform1i(premiumLoc,1)
+        G.glUniformMatrix4fv(vpLoc,1,false,vp,0);G.glUniform3f(eyeLoc,eye.x.toFloat(),eye.y.toFloat(),eye.z.toFloat());G.glUniform1i(styleLoc,look.style)
+        G.glUniform3f(ballLoc,10000f,0f,10000f)
+        val main=NestedCinema.active(f);val next=ShapeNesting.successor(f)
+        val active=if(f.phase=="Zoom")next else main
+        fun shadow(){
+            G.glUniform4f(contactLoc,active.center.x.toFloat(),active.center.z.toFloat(),active.size.toFloat()*1.10f,if(f.phase=="Fitted")0f else 0.46f)
+        }
+        fun drawShell(a:NestedCinema.Incoming,level:Long){
+            val c=nestedColor(level,f.variant,look)
+            Matrix.setIdentityM(model,0);Matrix.translateM(model,0,a.center.x.toFloat(),a.center.y.toFloat(),a.center.z.toFloat())
+            if(a.angle!=0f)Matrix.rotateM(model,0,a.angle,a.axisX,0f,a.axisZ)
+            Matrix.scaleM(model,0,a.size.toFloat(),a.size.toFloat(),a.size.toFloat())
+            G.glUniform1i(detailLoc,if(shape==ShapeNesting.Shape.DISC)4 else 6)
+            shapeModel(mesh.body,tint(c,Color.BLACK,0.15f))
+            G.glUniform1i(detailLoc,0);shapeModel(mesh.panels,c)
+        }
+        shadow()
+        for(k in 4 downTo 1){
+            val size=3.0.pow(k)
+            drawShell(NestedCinema.Incoming(NestedCinema.V(0.0,-size*shape.height/2,0.0),0f,1f,0f,size),f.stage-k)
+        }
+        if(f.phase!="Zoom")G.glUniform4f(contactLoc,0f,0f,1f,0f)
+        drawShell(main,f.stage)
+        G.glUniform4f(contactLoc,0f,0f,1f,0f);drawShell(next,f.stage+1)
+        G.glUniform1i(premiumLoc,0);G.glBindVertexArray(0);G.glDisable(G.GL_DEPTH_TEST)
+    }
     private fun gridCount(variant:Int)=when(variant){0->3;1->4;2->2;3->3;else->5}
     private fun nestedColor(level:Long,variant:Int,look:StudioLook):Int{
         val a=FloatArray(3);val b=FloatArray(3);Color.colorToHSV(look.first,a);Color.colorToHSV(look.second,b)
@@ -221,5 +299,5 @@ class CubePainter:AutoCloseable{
     private fun drawModel(c:Int){G.glUniformMatrix4fv(modelLoc,1,false,model,0);G.glUniform3f(colorLoc,Color.red(c)/255f,Color.green(c)/255f,Color.blue(c)/255f);G.glDrawArrays(G.GL_TRIANGLES,0,324)}
     private fun tint(a:Int,b:Int,t:Float):Int=Color.rgb((Color.red(a)*(1-t)+Color.red(b)*t).toInt(),(Color.green(a)*(1-t)+Color.green(b)*t).toInt(),(Color.blue(a)*(1-t)+Color.blue(b)*t).toInt())
     private fun shader(type:Int,source:String):Int{val s=G.glCreateShader(type);G.glShaderSource(s,source);G.glCompileShader(s);val n=IntArray(1);G.glGetShaderiv(s,G.GL_COMPILE_STATUS,n,0);if(n[0]==0){val log=G.glGetShaderInfoLog(s);G.glDeleteShader(s);error(log)};return s}
-    override fun close(){if(vbo!=0)G.glDeleteBuffers(1,intArrayOf(vbo),0);if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0);if(program!=0)G.glDeleteProgram(program);vbo=0;vao=0;program=0}
+    override fun close(){for(b in shapeBuffers.values){dispose(b.body);dispose(b.panels)};shapeBuffers.clear();if(vbo!=0)G.glDeleteBuffers(1,intArrayOf(vbo),0);if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0);if(program!=0)G.glDeleteProgram(program);vbo=0;vao=0;program=0}
 }

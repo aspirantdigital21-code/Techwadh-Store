@@ -13,6 +13,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import com.techwadh.engine.ConceptAudio
 import com.techwadh.engine.RailwayAudio
+import com.techwadh.engine.FractalAudio
 
 /** Original synthesized, event-driven SFX. No samples from reference clips. */
 class StudioSound(context:Context) {
@@ -25,6 +26,10 @@ class StudioSound(context:Context) {
     private var focus=false
     private var requested=false
     private var last=0L
+    private var fractalId=0
+    private var fractalStream=0
+    private var fractalLast=0L
+    @Volatile private var fractalWanted=false
     private var railId=0
     private var railStream=0
     private var railLast=0L
@@ -37,7 +42,7 @@ class StudioSound(context:Context) {
         .setOnAudioFocusChangeListener({change->
             focus=change==AudioManager.AUDIOFOCUS_GAIN
             if(change==AudioManager.AUDIOFOCUS_LOSS)requested=false
-            if(!focus){stopRail();pool.autoPause()}
+            if(!focus){stopRail();stopFractal();pool.autoPause()}
         },handler).build()
     init{
         pool.setOnLoadCompleteListener{_,id,status->if(status==0)loaded.add(id)}
@@ -49,6 +54,25 @@ class StudioSound(context:Context) {
         val f=File(context.cacheDir,"railway-original-v1.wav")
         if(!f.exists())f.writeBytes(railWav())
         railId=pool.load(f.absolutePath,1)
+        val score=File(context.cacheDir,"fractal-original-score-v1.wav")
+        if(!score.exists())score.writeBytes(pcmWav(FractalAudio.loop,FractalAudio.RATE))
+        fractalId=pool.load(score.absolutePath,1)
+    }
+    private fun stopFractal(){if(fractalStream!=0){pool.stop(fractalStream);fractalStream=0}}
+    fun silenceFractal(){fractalWanted=false;handler.post{stopFractal()}}
+    fun fractal(){
+        fractalWanted=true
+        val now=SystemClock.elapsedRealtime()
+        if(now-fractalLast<100)return
+        fractalLast=now
+        handler.post{updateFractal()}
+    }
+    private fun updateFractal(){
+        if(!active||!enabled||!focus||!fractalWanted){stopFractal();return}
+        if(fractalId !in loaded)return
+        val g=volume.coerceIn(0f,1f)
+        if(fractalStream==0)fractalStream=pool.play(fractalId,g,g,1,-1,1f)
+        else pool.setVolume(fractalStream,g,g)
     }
     private fun stopRail(){if(railStream!=0){pool.stop(railStream);railStream=0}}
     fun rail(speed:Double){
@@ -69,7 +93,10 @@ class StudioSound(context:Context) {
         else{pool.setRate(railStream,rate);pool.setVolume(railStream,gain,gain)}
     }
     private fun railWav():ByteArray{
-        val samples=RailwayAudio.loop;val hz=RailwayAudio.RATE;val n=samples.size
+        return pcmWav(RailwayAudio.loop,RailwayAudio.RATE)
+    }
+    private fun pcmWav(samples:ShortArray,hz:Int):ByteArray{
+        val n=samples.size
         val b=ByteBuffer.allocate(44+n*2).order(ByteOrder.LITTLE_ENDIAN)
         fun tag(s:String){b.put(s.toByteArray(Charsets.US_ASCII))}
         tag("RIFF");b.putInt(36+n*2);tag("WAVE");tag("fmt ");b.putInt(16);b.putShort(1);b.putShort(1);b.putInt(hz);b.putInt(hz*2);b.putShort(2);b.putShort(16);tag("data");b.putInt(n*2)
@@ -79,7 +106,7 @@ class StudioSound(context:Context) {
     private fun reconcile(){
         if(active&&enabled){
             if(!requested){focus=audio.requestAudioFocus(request)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;requested=focus}
-        }else{if(requested)audio.abandonAudioFocusRequest(request);requested=false;focus=false;stopRail();pool.autoPause()}
+        }else{if(requested)audio.abandonAudioFocusRequest(request);requested=false;focus=false;stopRail();stopFractal();pool.autoPause()}
     }
     fun event(index:Int,impact:Boolean,marble:Boolean=false){
         if(!enabled||!active)return

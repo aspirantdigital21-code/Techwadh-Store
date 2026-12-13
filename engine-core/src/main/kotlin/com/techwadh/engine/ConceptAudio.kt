@@ -31,6 +31,7 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
     private var lastRailRate=1.0
     private var railDistance=-1.0
     private var railSample=-1
+    private val music=ArrayList<Pair<Int,Float>>()
     private var kind=0
     private var lastNs=-85_000_000L
     private var lastDepth=-1
@@ -41,9 +42,10 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
         private set
     fun observe(frame:Any,ns:Long,frameGain:Float=gain){
         require(ns>=0&&ns>=previousNs);previousNs=ns
-        val next=when(frame){is SquareFrame->1;is ParticleFrame->2;is CubeFrame->3;is RailFrame->4;is FountainFrame->5;else->0}
+        val next=when(frame){is SquareFrame->1;is ParticleFrame->2;is CubeFrame->3;is RailFrame->4;is FountainFrame->5;is FractalFrame->if(frame.version>=3)6 else 0;else->0}
         if(kind!=next){lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1;kind=next}
         when(frame){
+            is FractalFrame->{if(frame.version>=3){if(music.isEmpty())events++;music.add((ns*sampleRate/1_000_000_000L).toInt() to frameGain)}}
             is SquareFrame->{if(lastDepth>=0&&frame.depth!=lastDepth)event(ns,frame.depth,false,frameGain);lastDepth=frame.depth}
             is ParticleFrame->{if(lastHits>=0&&frame.hits>lastHits)event(ns,(frame.hits-lastHits).coerceAtMost(4).toInt(),true,frameGain);lastHits=frame.hits}
             is FountainFrame->{if(lastHits>=0&&frame.impacts>lastHits)event(ns,frame.heightIndex.coerceIn(1,4),true,frameGain,frame.mechanical);lastHits=frame.impacts}
@@ -95,6 +97,18 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
                     val g=q.gain+((next?.gain?:q.gain)-q.gain)*u
                     val fade=min(1.0,min(i.toDouble()/960,(totalSamples-1-i).toDouble()/960).coerceAtLeast(0.0))
                     mix[i-offset]+=(RailwayAudio.sample(q.phase+(i-q.start).toDouble()/sampleRate*q.rate)*g*fade).toInt()
+                }
+            }
+        }
+        if(music.isNotEmpty()){
+            var a=0;var b=music.size
+            while(a<b){val m=(a+b)/2;if(music[m].first<=offset)a=m+1 else b=m}
+            var k=(a-1).coerceAtLeast(0);val start=music.first().first
+            for(i in offset until offset+count){
+                while(k+1<music.size&&music[k+1].first<=i)k++
+                if(i>=start){
+                    val fade=min(1.0,min((i-start)/960.0,(totalSamples-1-i)/1440.0)).coerceAtLeast(0.0)
+                    mix[i-offset]+=(FractalAudio.sample((i-start).toDouble()/sampleRate)*music[k].second*fade).toInt()
                 }
             }
         }

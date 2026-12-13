@@ -232,21 +232,25 @@ uniform_3=bind(G,"glUniform3f",None,I,F,F,F)
 for name,value in [(b"uOrbit",0),(b"uStyle",0)]:uniform_i(loc(prog,name),value)
 for name,value in [(b"uAspect",W/H),(b"uMirror",1),(b"uAngle",0),(b"uPhase",.2),(b"uOpacity",1)]:uniform_f(loc(prog,name),value)
 for name,c in [(b"uA",(.2,.9,.6)),(b"uB",(.6,.2,.9)),(b"uBg",(.02,.03,.05))]:uniform_3(loc(prog,name),*c)
-routes=re.findall(r'Route\("([^"]+)","([^"]+)",([.\d]+),data\("""(.*?)"""\)\)',pathlib.Path("engine-core/src/main/kotlin/com/techwadh/engine/FractalRoutes.kt").read_text(),re.S)
-assert len(routes)==3
+routes=re.findall(r'Route\("([^"]+)","([^"]+)",([.\d]+),data\("""(.*?)"""\)(?:,([12]))?\)',pathlib.Path("engine-core/src/main/kotlin/com/techwadh/engine/FractalRoutes.kt").read_text(),re.S)
+assert len(routes)==5
 tex=U()
 bind(G,"glGenTextures",None,I,C.POINTER(U))(1,C.byref(tex))
 bind(G,"glActiveTexture",None,U)(0x84C0)
 bind(G,"glBindTexture",None,U,U)(0x0DE1,tex.value)
 for name in (0x2800,0x2801):bind(G,"glTexParameteri",None,U,U,I)(0x0DE1,name,0x2600)
-for index,(re0,im0,initial,raw) in enumerate(routes):
+for index,(re0,im0,initial,raw,mode) in enumerate(routes):
+    family=int(mode or 0)
+    uniform_i(loc(prog,b"uFamily"),family)
     points=[0.0,0.0]
     with localcontext() as mc:
         mc.prec=80
         cr,ci=Decimal(re0),Decimal(im0)
         x=y=Decimal(0)
         for i in range(2400):
-            x,y=x*x-y*y+cr,2*x*y+ci
+            if family==2:x,y=x*(x*x-3*y*y)+cr,y*(3*x*x-y*y)+ci
+            elif family==1:x,y=x*x-y*y+cr,2*abs(x*y)+ci
+            else:x,y=x*x-y*y+cr,2*x*y+ci
             points.extend((float(x),float(y)))
             if x*x+y*y>256:break
     n=len(points)//2
@@ -274,7 +278,7 @@ for index,(re0,im0,initial,raw) in enumerate(routes):
         pixels=bytes(pix)
         rgb=[pixels[i:i+3] for i in range(0,len(pixels),4)]
         edges=sum(sum(abs(a-b) for a,b in zip(rgb[i],rgb[i-1]))>45 for i in range(len(rgb)) if i%W)
-        assert len(set(rgb))>60 and edges>W*H*.08,("Sparse cinematic fractal",index,depth,len(set(rgb)),edges)
+        assert len(set(rgb))>(60 if family==0 else 24) and edges>W*H*(.08 if family==0 else .015),("Sparse cinematic fractal",index,depth,len(set(rgb)),edges)
         hashes.add(pixels)
         print("PASS: cinematic route",index,"depth",depth,"colors",len(set(rgb)),"horizontal edge fraction",round(edges/(W*H),3),flush=True)
     assert len(hashes)==4

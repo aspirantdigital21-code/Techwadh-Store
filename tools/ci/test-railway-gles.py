@@ -346,6 +346,35 @@ bind(G,"glGetProgramiv",None,U,U,C.POINTER(I))(hud,0x8B82,C.byref(status))
 bind(G,"glGetProgramInfoLog",None,U,I,C.POINTER(I),P)(hud,len(log),None,log)
 assert status.value,log.value.decode()
 print("PASS: Stack Smash HUD shader linked")
+# Original scenic landscape: compile exact shader and render every theme.
+source=pathlib.Path("app/src/main/kotlin/com/techwadh/store/StackScenery.kt").read_text()
+shaders=re.findall(r'"""\s*(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
+assert len(shaders)==2
+vs=compile_shader(0x8B31,shaders[0]);fs=compile_shader(0x8B30,shaders[1])
+scenic=bind(G,"glCreateProgram",U)()
+for sh in (vs,fs):bind(G,"glAttachShader",None,U,U)(scenic,sh)
+bind(G,"glLinkProgram",None,U)(scenic)
+bind(G,"glGetProgramiv",None,U,U,C.POINTER(I))(scenic,0x8B82,C.byref(status))
+bind(G,"glGetProgramInfoLog",None,U,I,C.POINTER(I),P)(scenic,len(log),None,log)
+assert status.value,log.value.decode()
+bind(G,"glUseProgram",None,U)(scenic)
+bind(G,"glViewport",None,I,I,I,I)(0,0,16,16)
+bind(G,"glUniform1f",None,I,F)(loc(scenic,b"uAspect"),.56)
+bind(G,"glUniform1f",None,I,F)(loc(scenic,b"uTime"),5)
+bind(G,"glUniform1f",None,I,F)(loc(scenic,b"uHeight"),.3)
+bind(G,"glDisable",None,U)(0x0B71)
+scenes=[]
+for theme in (1,2,3):
+    bind(G,"glUniform1i",None,I,I)(loc(scenic,b"uTheme"),theme)
+    bind(G,"glDrawArrays",None,U,I,I)(5,0,4)
+    pix=(C.c_ubyte*(16*16*4))()
+    bind(G,"glReadPixels",None,I,I,I,I,U,U,P)(0,0,16,16,0x1908,0x1401,pix)
+    assert bind(G,"glGetError",U)()==0
+    rgb={bytes(pix[i:i+3]) for i in range(0,len(pix),4)}
+    assert len(rgb)>16,("Flat scenic theme",theme,len(rgb))
+    scenes.append(bytes(pix))
+assert len(set(scenes))==3
+print("PASS: all three original scenic themes rendered")
 bind(E,"eglMakeCurrent",U,P,P,P,P)(display,None,None,None)
 bind(E,"eglDestroyContext",U,P,P)(display,ctx)
 bind(E,"eglDestroySurface",U,P,P)(display,surface)

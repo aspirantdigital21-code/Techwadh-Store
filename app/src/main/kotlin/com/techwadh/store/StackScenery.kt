@@ -1,11 +1,15 @@
 package com.techwadh.store
 import android.opengl.GLES30 as G
 import com.techwadh.engine.StackFrame
+import kotlin.math.*
 
 /** Original procedural landscape, behind the depth-tested game. No network,
  * photos or reference assets. Independent palette from tower materials. */
 class StackScenery:AutoCloseable{
     private var program=0;private var vao=0
+    private var fbo=0;private var texture=0;private var tw=0;private var th=0
+    private var lastMode=-1;private var lastTime=-1;private var lastHeight=-1
+    private var lastAspect=0f
     private var aspect=-1;private var time=-1;private var height=-1;private var theme=-1
     private fun shader(kind:Int,src:String):Int{
         val s=G.glCreateShader(kind);G.glShaderSource(s,src);G.glCompileShader(s)
@@ -21,14 +25,52 @@ class StackScenery:AutoCloseable{
         aspect=G.glGetUniformLocation(program,"uAspect");time=G.glGetUniformLocation(program,"uTime")
         height=G.glGetUniformLocation(program,"uHeight");theme=G.glGetUniformLocation(program,"uTheme")
     }
+    private fun releaseTarget(){
+        if(fbo!=0)G.glDeleteFramebuffers(1,intArrayOf(fbo),0)
+        if(texture!=0)G.glDeleteTextures(1,intArrayOf(texture),0)
+        fbo=0;texture=0;tw=0;th=0;lastMode=-1
+    }
+    private fun target(w:Int,h:Int){
+        if(fbo!=0&&tw==w&&th==h)return
+        releaseTarget()
+        val n=IntArray(1)
+        G.glGenTextures(1,n,0);texture=n[0];check(texture!=0)
+        G.glActiveTexture(G.GL_TEXTURE0);G.glBindTexture(G.GL_TEXTURE_2D,texture)
+        G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_MIN_FILTER,G.GL_LINEAR)
+        G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_MAG_FILTER,G.GL_LINEAR)
+        G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_WRAP_S,G.GL_CLAMP_TO_EDGE)
+        G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_WRAP_T,G.GL_CLAMP_TO_EDGE)
+        G.glTexImage2D(G.GL_TEXTURE_2D,0,G.GL_RGBA8,w,h,0,G.GL_RGBA,G.GL_UNSIGNED_BYTE,null)
+        G.glGenFramebuffers(1,n,0);fbo=n[0];check(fbo!=0)
+        G.glBindFramebuffer(G.GL_FRAMEBUFFER,fbo)
+        G.glFramebufferTexture2D(G.GL_FRAMEBUFFER,G.GL_COLOR_ATTACHMENT0,G.GL_TEXTURE_2D,texture,0)
+        check(G.glCheckFramebufferStatus(G.GL_FRAMEBUFFER)==G.GL_FRAMEBUFFER_COMPLETE)
+        tw=w;th=h
+    }
     fun draw(f:StackFrame,w:Int,h:Int,mode:Int){
         if(mode==0)return
-        G.glDisable(G.GL_DEPTH_TEST);G.glDisable(G.GL_BLEND);G.glUseProgram(program);G.glBindVertexArray(vao)
-        G.glUniform1f(aspect,w.toFloat()/h.coerceAtLeast(1));G.glUniform1f(time,(f.time%1000).toFloat())
-        G.glUniform1f(height,(f.camera/(f.total*.29)).toFloat().coerceIn(0f,1f))
-        G.glUniform1i(theme,mode);G.glDrawArrays(G.GL_TRIANGLE_STRIP,0,4);G.glBindVertexArray(0)
+        val bound=IntArray(1);G.glGetIntegerv(G.GL_FRAMEBUFFER_BINDING,bound,0)
+        val scale=min(1.0,sqrt(420.0*746/(w.toDouble()*h.coerceAtLeast(1))))
+        val rw=(w*scale).roundToInt().coerceAtLeast(1);val rh=(h*scale).roundToInt().coerceAtLeast(1)
+        val ratio=w.toFloat()/h.coerceAtLeast(1)
+        val rise=(f.camera/(f.total*.29)).toFloat().coerceIn(0f,1f)
+        val stamp=(f.time*2).toInt();val heightStamp=(rise*32).toInt()
+        target(rw,rh)
+        G.glDisable(G.GL_DEPTH_TEST);G.glDisable(G.GL_BLEND)
+        if(mode!=lastMode||stamp!=lastTime||heightStamp!=lastHeight||ratio!=lastAspect){
+            G.glBindFramebuffer(G.GL_FRAMEBUFFER,fbo);G.glViewport(0,0,rw,rh)
+            G.glUseProgram(program);G.glBindVertexArray(vao)
+            G.glUniform1f(aspect,ratio);G.glUniform1f(time,stamp*.5f)
+            G.glUniform1f(height,heightStamp/32f);G.glUniform1i(theme,mode)
+            G.glDrawArrays(G.GL_TRIANGLE_STRIP,0,4);G.glBindVertexArray(0)
+            lastMode=mode;lastTime=stamp;lastHeight=heightStamp;lastAspect=ratio
+        }
+        G.glBindFramebuffer(G.GL_READ_FRAMEBUFFER,fbo);G.glBindFramebuffer(G.GL_DRAW_FRAMEBUFFER,bound[0])
+        G.glBlitFramebuffer(0,0,rw,rh,0,0,w,h,G.GL_COLOR_BUFFER_BIT,G.GL_LINEAR)
+        G.glBindFramebuffer(G.GL_FRAMEBUFFER,bound[0]);G.glViewport(0,0,w,h)
+        G.glBindTexture(G.GL_TEXTURE_2D,0)
     }
-    override fun close(){if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0);if(program!=0)G.glDeleteProgram(program);vao=0;program=0}
+    override fun close(){releaseTarget();if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0);if(program!=0)G.glDeleteProgram(program);vao=0;program=0}
     companion object{
         val names=listOf("Solid studio","Alpine valley","Sunset canyon","Moonlit highlands")
         private val VERTEX="""

@@ -58,6 +58,8 @@ class StackSmashTest{
             val auto=StackSmash();auto.variant=v;auto.parameter=2;auto.reset(0);auto.auto(true)
             var fired=false;var apex=0.0;var previousBounces=0L;var bounceLayer=-1
             var breaksAtFire=0
+            var previous=auto.snapshot()
+            var lastBreak=-10.0
             for(i in 0 until 120*25){
                 auto.step(i.toLong(),1.0/120)
                 val f=auto.snapshot()
@@ -66,12 +68,24 @@ class StackSmashTest{
                     apex=maxOf(apex,f.cleared*StackDesign.SPACE-StackDesign.RADIUS-f.depth)
                     if(f.velocity<0)assertFalse(f.smashing)
                 }
+                // Before first fire, each fixed step applies decay only after
+                // the grace period, then adds charge for a newly broken layer.
+                // A count of 12 cleared layers is not a guarantee of 6 charge:
+                // intervening hazard waits may have drained the meter.
+                val delta=f.events[1]-previous.events[1]
+                assertTrue(delta in 0L..1L)
+                val decay=if(f.time-lastBreak>1.2)1.25/120 else 0.0
+                val expected=(previous.charge-decay).coerceAtLeast(0.0)+delta*.5
+                if(delta>0)lastBreak=f.time
                 if(f.events[2]>0){
                     assertTrue("early fire v$v at ${f.time}",f.time>=3.0)
+                    assertTrue("premature charge activation v$v",expected>=18.0-1e-7)
+                    assertEquals(0.0,f.charge,1e-7)
                     assertTrue(f.cleared>=36);breaksAtFire=f.cleared;fired=true;break
                 }
-                assertTrue(f.charge<StackDesign.CHARGE)
-                if(f.cleared==12)assertEquals(6.0,f.charge,1e-7)
+                assertTrue("missed activation v$v",expected<18.0+1e-7)
+                assertEquals("charge v$v tick $i",expected,f.charge,1e-7)
+                previous=f
             }
             assertTrue("no fire variant $v",fired)
             assertTrue("auto apex v$v $apex",apex in .96..1.01)

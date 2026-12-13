@@ -104,7 +104,7 @@ class FlagshipActivity:Activity(){
             }
         }
         val first=row()
-        playControl=button(first,"Pause",true){running=!running;if(!running)stopRolling();refreshControls()}
+        playControl=button(first,"Pause",true){if(time>=FlagshipJourney.DURATION){time=0.0;departure=false;arrival=false;running=true;stopAllAudio()}else{running=!running;if(!running)stopRolling()};refreshControls()}
         button(first,"Restart"){time=0.0;departure=false;arrival=false;running=true;stopAllAudio();refreshControls()}
         button(first,"Horn"){if(muted){soundError="Sound is muted"}else if(!sound(horn)){soundError="Horn not ready / no audio focus"}}
         val second=row()

@@ -208,18 +208,45 @@ while len(binbuf)%4:binbuf.append(0)
 glb=struct.pack("<III",0x46546c67,2,12+8+len(j)+8+len(binbuf))+struct.pack("<II",len(j),0x4e4f534a)+j+struct.pack("<II",len(binbuf),0x004e4942)+binbuf
 assert len(glb)<18_000_000 and len(nodes)==15 and all(a["count"]%3==0 for a in access)
 (out/"flagship.glb").write_bytes(glb)
-# Original multi-chime horn (not recorded, no reference sampling).
+# Original generated audio; band-limited cyclic noise with separate harmonic layers.
 rate=24000
+def noise(i):
+    n=(i*1664525+1013904223)&0xffffffff
+    n=((n^(n>>13))*1274126177)&0xffffffff
+    return ((n>>8)&65535)/32767.5-1
+def band(i,step):
+    length=rate*4//step
+    q=i//step;f=(i%step)/step
+    f=f*f*(3-2*f)
+    return noise(q%length)*(1-f)+noise((q+1)%length)*f
 for name,duration in [("horn",1.35),("bell",.9),("rolling",4.0)]:
     samples=[]
     for i in range(int(rate*duration)):
-        t=i/rate;env=min(1,t/.055)*min(1,(duration-t)/.16)
-        if name=="horn":y=sum(math.sin(2*P*f*t+.06*math.sin(2*P*4*t)) for f in (220,277.18,329.63))*.15+sum(math.sin(2*P*f*2*t) for f in (220,277.18,329.63))*.035
-        elif name=="bell":y=.32*math.sin(2*P*784*t)*math.exp(-t*5)+.17*math.sin(2*P*1175*t)*math.exp(-t*8)
+        t=i/rate
+        env=min(1,t/.065)*min(1,(duration-t)/.19)
+        if name=="horn":
+            # Layered air-horn harmonics and a short breath transient.
+            y=0
+            for f,g in [(220,.22),(277.18,.16),(329.63,.12)]:
+                p=2*P*f*t+.07*math.sin(2*P*3.5*t)
+                y+=g*(math.sin(p)+.24*math.sin(2*p)+.13*math.sin(3*p))
+            y+=.035*band(i,8)
+        elif name=="bell":
+            y=.32*math.sin(2*P*784*t)*math.exp(-t*5)+.17*math.sin(2*P*1175*t)*math.exp(-t*8)
         else:
             env=1.0
-            y=.20*math.sin(2*P*45*t)+.10*math.sin(2*P*90*t)+.055*math.sin(2*P*157*t)+.06*math.sin(2*P*287*t)*math.sin(2*P*43*t)
-            phase=(t*5)%1.0;y+=.12*math.exp(-phase*27)*(1-math.exp(-phase*160))*math.sin(2*P*745*t)
-        samples.append(int(max(-1,min(1,y*env))*32760))
-    with wave.open(str(out/(name+".wav")),"wb") as f:f.setparams((1,2,rate,0,"NONE","not compressed"));f.writeframes(struct.pack("<"+"h"*len(samples),*samples))
+            motor=.13*math.sin(2*P*74*t)+.08*math.sin(2*P*148*t)+.038*math.sin(2*P*222*t)
+            rumble=.18*band(i,48)+.09*band(i,12)+.038*band(i,4)
+            phase=(t*5)%1.0
+            p2=(phase+.27)%1.0
+            envelope=math.exp(-phase*26)*(1-math.exp(-phase*190))+.56*math.exp(-p2*36)*(1-math.exp(-p2*210))
+            strike=envelope*(.16*band(i,5)+.095*math.sin(2*P*745*t)+.055*math.sin(2*P*1180*t))
+            y=motor+rumble+strike
+        samples.append(int(max(-.94,min(.94,y*env))*32760))
+    assert len(samples)==int(rate*duration)
+    assert 2000<max(abs(x) for x in samples)<31000
+    if name=="rolling":assert abs(samples[0]-samples[-1])<3000
+    with wave.open(str(out/(name+".wav")),"wb") as f:
+        f.setparams((1,2,rate,0,"NONE","not compressed"))
+        f.writeframes(struct.pack("<"+"h"*len(samples),*samples))
 print("Flagship GLB generated:",len(glb),"bytes;",len(meshes),"meshes,",len(materials),"PBR materials")

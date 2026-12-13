@@ -20,14 +20,14 @@ object ExportJobs{
     @Volatile private var job:Job?=null
     @Synchronized fun submit(ctx:Context,request:SceneExporter.Request){
         check(job==null){"Export already active"}
-        val j=Job(request);job=j;status=Status(true,0,"Preparing export")
+        val j=Job(request);job=j;status=Status(true,0,"Preparing export");StudioRuntime.setExporting(true)
         try{ctx.startForegroundService(Intent(ctx,ExportService::class.java))}catch(e:Exception){finish(j,null,e.message?:"Cannot start export");throw e}
     }
     @Synchronized fun current()=job
     @Synchronized fun progress(j:Job,p:Int){if(job===j)status=Status(true,p,if(j.cancel.get())"Cancelling" else if(p<82)"Rendering video" else if(p<92)"Encoding audio" else "Validating and saving")}
     @Synchronized fun cancel(){job?.cancel?.set(true);if(job!=null)status=status.copy(message="Cancelling")}
     @Synchronized fun finish(j:Job,result:SceneExporter.Result?,error:String?){
-        if(job===j){job=null;status=Status(false,if(result!=null)100 else 0,if(result!=null)"MP4 saved" else error?:"Export failed",result)}
+        if(job===j){job=null;StudioRuntime.setExporting(false);status=Status(false,if(result!=null)100 else 0,if(result!=null)"MP4 saved" else error?:"Export failed",result)}
     }
 }
 class ExportService:Service(){

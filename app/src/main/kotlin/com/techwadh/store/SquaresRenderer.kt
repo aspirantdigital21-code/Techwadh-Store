@@ -1,6 +1,8 @@
 package com.techwadh.store
 
 import android.graphics.Color
+import android.graphics.Bitmap
+import java.util.concurrent.atomic.AtomicReference
 import android.opengl.GLES30 as G
 import android.opengl.GLSurfaceView
 import com.techwadh.engine.StudioSession
@@ -19,6 +21,10 @@ import javax.microedition.khronos.opengles.GL10
  */
 class SquaresRenderer(initialId:String, private val report: (String, String, String) -> Unit) : GLSurfaceView.Renderer {
     private val initialSceneId=initialId
+    private data class Still(val w:Int,val h:Int,val callback:(Result<Bitmap>)->Unit)
+    private val still=AtomicReference<Still?>(null)
+    fun requestStill(w:Int,h:Int,callback:(Result<Bitmap>)->Unit){still.set(Still(w,h,callback))}
+    fun cancelStill(){still.set(null)}
     private var painter:ScenePainter?=null
     private var variant=0
     private var width=1;private var height=1
@@ -64,6 +70,10 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
         val frame=StudioRuntime.frame(elapsed,false)
         try{painter?.draw(frame,width,height,look,variant)?:run{G.glClearColor(0.025f,0.04f,0.075f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}}catch(e:Exception){failure="Renderer error: "+e.message;G.glDisable(G.GL_DEPTH_TEST);G.glClearColor(0.025f,0.04f,0.075f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}
         if(failure.isEmpty()&&painter!=null)LiveCapture.offer(frame,look,variant,now)
+        still.getAndSet(null)?.let{request->
+            val result=runCatching{check(failure.isEmpty()){failure};FrozenPreview.render(checkNotNull(painter),frame,look,variant,request.w,request.h)}
+            request.callback(result)
+        }
         val metric=when(frame){is SquareFrame->frame.depth;is ParticleFrame->frame.count;is CubeFrame->frame.rolls.toInt();else->0}
         if(metric!=reportedDepth && now-lastReport>=100_000_000L || now-lastReport>=500_000_000L){
             lastReport=now;reportedDepth=metric

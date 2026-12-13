@@ -33,6 +33,18 @@ class MainActivity : Activity() {
     private var playing=true
     private var activityStarted=false
     private var exportPaused=false
+    private var frozenView:ImageView?=null
+    private var preparingExport=false
+    private var prepareToken=0L
+    private fun showFrozen(){
+        frozenView?.apply{setImageBitmap(FrozenPreview.bitmap);visibility=if(FrozenPreview.bitmap!=null)View.VISIBLE else View.GONE}
+        surface?.onPause();surface?.visibility=View.INVISIBLE;StudioRuntime.setVisible(false);exportPaused=true
+    }
+    private fun resumePreview(){
+        exportPaused=false;surface?.visibility=View.VISIBLE;StudioRuntime.setVisible(true);surface?.onResume();send{it.resumeClock()}
+        frozenView?.visibility=View.GONE;frozenView?.setImageDrawable(null);FrozenPreview.bitmap=null
+    }
+    private fun cancelPreparation(){prepareToken++;preparingExport=false;renderer?.cancelStill()}
     private var exportStatusLabel:TextView?=null
     private var captureLabel:TextView?=null
     private val monitor=android.os.Handler(android.os.Looper.getMainLooper())
@@ -40,8 +52,8 @@ class MainActivity : Activity() {
         override fun run(){
             if(!activityStarted)return
             val s=ExportJobs.status;val c=LiveCapture.state
-            if(s.active&&!exportPaused){surface?.onPause();StudioRuntime.setVisible(false);exportPaused=true}
-            if(!s.active&&exportPaused){exportPaused=false;StudioRuntime.setVisible(true);surface?.onResume();send{it.resumeClock()}}
+            if(s.active&&!exportPaused)showFrozen()
+            if(!s.active&&exportPaused)resumePreview()
             exportStatusLabel?.text=if(s.active)s.message+" · "+s.percent+"%" else s.message
             captureLabel?.text=if(c.active)"Recording · "+c.frames/30+" s" else if(c.saving)"Saving take…" else c.message.ifBlank{"Live session idle"}
             monitor.postDelayed(this,400)
@@ -67,6 +79,7 @@ class MainActivity : Activity() {
             }.show()
     }
     private fun exportScene(layers:TextLayers,recorded:LiveCapture.Take?=null){
+        if(preparingExport)return
         if(ExportJobs.status.active){showExportStatus();return}
         if(LiveCapture.state.active||LiveCapture.state.saving){Toast.makeText(this,"Stop and save recording first",Toast.LENGTH_SHORT).show();return}
         if(Build.VERSION.SDK_INT<29||surface==null){Toast.makeText(this,"Export requires Android 10+ and OpenGL ES 3",Toast.LENGTH_LONG).show();return}
@@ -105,12 +118,35 @@ class MainActivity : Activity() {
             if(seconds==null||seconds !in 1..3600){custom.error="Enter 1–3600 seconds";return@setOnClickListener}
             prefs.edit().putInt("export-profile",res.selectedItemPosition).putInt("export-codec",codec.selectedItemPosition).putInt("export-duration",length?.selectedItemPosition?:1).apply()
             val request=SceneExporter.Request(sceneId,look,variant,parameterBar?.progress?:defaultParameter(),((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width),profiles[res.selectedItemPosition],seconds,if(codec.selectedItemPosition==0)"video/avc" else "video/hevc",audio.isChecked,gain.progress/100f,recorded)
-            surface?.onPause();StudioRuntime.setVisible(false);exportPaused=true
-            runCatching{ExportJobs.submit(this,request)}.onSuccess{
-                dialog.dismiss()
-                if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),84)
-                Toast.makeText(this,"Export started · you may minimize the app",Toast.LENGTH_SHORT).show()
-            }.onFailure{exportPaused=false;StudioRuntime.setVisible(true);surface?.onResume();send{it.resumeClock()};Toast.makeText(this,it.message?:"Export start failed",Toast.LENGTH_LONG).show()}
+            if(preparingExport)return@setOnClickListener
+            val engine=renderer?:return@setOnClickListener
+            preparingExport=true;val token=++prepareToken
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled=false
+            // Use portrait window proportions, not the short settings-panel surface.
+            val metrics=resources.displayMetrics
+            val w=720
+            val h=(w.toDouble()*metrics.heightPixels/metrics.widthPixels.coerceAtLeast(1)).toInt().coerceIn(720,1800)
+            engine.requestStill(w,h){result->runOnUiThread{
+                if(token!=prepareToken||!activityStarted||!dialog.isShowing||isDestroyed)return@runOnUiThread
+                preparingExport=false
+                result.onSuccess{bitmap->
+                    FrozenPreview.bitmap=bitmap
+                    showFrozen()
+                    runCatching{ExportJobs.submit(this,request)}.onSuccess{
+                        dialog.dismiss()
+                        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),84)
+                        Toast.makeText(this,"Export started · you may minimize the app",Toast.LENGTH_SHORT).show()
+                    }.onFailure{resumePreview();dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled=true;Toast.makeText(this,it.message?:"Export start failed",Toast.LENGTH_LONG).show()}
+                }.onFailure{
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled=true
+                    Toast.makeText(this,it.message?:"Could not preserve preview; retry export",Toast.LENGTH_LONG).show()
+                }
+            }}
+            surface?.requestRender()
+            monitor.postDelayed({
+                if(token==prepareToken&&preparingExport){cancelPreparation();if(dialog.isShowing){dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled=true;Toast.makeText(this,"Preview snapshot timed out; retry export",Toast.LENGTH_LONG).show()}}
+            },5000)
+            dialog.setOnDismissListener{if(preparingExport&&token==prepareToken)cancelPreparation()}
         }
     }
     private var haptics=true
@@ -312,7 +348,7 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(sceneNames[sceneIndex()],21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B14",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B15",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(sceneCategories[sceneIndex()],10f,accent,true);info.addView(category);root.addView(info)
@@ -329,6 +365,8 @@ class MainActivity : Activity() {
             view.setEGLContextClientVersion(3);view.setEGLConfigChooser(8,8,8,8,16,0);view.setPreserveEGLContextOnPause(false);view.setRenderer(engine)
             preview.addView(view,FrameLayout.LayoutParams(-1,-1));val initialVariant=variant;send{it.setLook(look);it.setVariant(initialVariant)}
         }else preview.addView(label("OpenGL ES 3.0 unavailable. Diagnostics remain available.",16f))
+        frozenView=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP;visibility=View.GONE;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
+        preview.addView(frozenView,FrameLayout.LayoutParams(-1,-1))
         val textLayers=TextLayers(this,preview,prefs,::haptic)
         liveLayers=textLayers;gestureLayers=textLayers;textLayers.load(sceneId);textLayers.setClean(false)
         root.addView(gpu)
@@ -546,7 +584,7 @@ class MainActivity : Activity() {
         showTab("Play")
         applyLook(look)
     }
-    override fun onStart(){super.onStart();activityStarted=true;exportPaused=ExportJobs.status.active;StudioRuntime.setVisible(!exportPaused);if(!exportPaused){surface?.onResume();send{it.resumeClock()}}else surface?.onPause();monitor.removeCallbacks(refreshJobs);monitor.post(refreshJobs);backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}
-    override fun onStop(){activityStarted=false;monitor.removeCallbacks(refreshJobs);LiveCapture.stop();surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
-    override fun onDestroy(){monitor.removeCallbacks(refreshJobs);super.onDestroy()}
+    override fun onStart(){super.onStart();activityStarted=true;if(ExportJobs.status.active)showFrozen() else resumePreview();monitor.removeCallbacks(refreshJobs);monitor.post(refreshJobs);backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}
+    override fun onStop(){activityStarted=false;cancelPreparation();monitor.removeCallbacks(refreshJobs);LiveCapture.stop();surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
+    override fun onDestroy(){cancelPreparation();monitor.removeCallbacks(refreshJobs);frozenView?.setImageDrawable(null);if(!ExportJobs.status.active)FrozenPreview.bitmap=null;super.onDestroy()}
 }

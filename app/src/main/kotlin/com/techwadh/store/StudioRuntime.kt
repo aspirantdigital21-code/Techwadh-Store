@@ -8,6 +8,7 @@ import com.techwadh.engine.*
 object StudioRuntime {
     private var session:StudioSession?=null
     private var visible=false
+    private var exporting=false
     private var background=false
     private var sound:StudioSound?=null
     private var lastDepth=-1
@@ -23,12 +24,13 @@ object StudioRuntime {
     }
     @Synchronized fun state():State {val s=checkNotNull(session);return State(s.id,s.playing,s.speed,parameter)}
     @Synchronized fun setVisible(value:Boolean){visible=value;updateAudio()}
+    @Synchronized fun setExporting(value:Boolean){exporting=value;updateAudio()}
     @Synchronized fun setBackground(value:Boolean){background=value;updateAudio()}
     @Synchronized fun isBackground()=background
     @Synchronized fun setSound(value:Boolean){sound?.enabled=value;LiveCapture.setEnabled(value);updateAudio()}
     @Synchronized fun setVolume(value:Float){sound?.volume=value.coerceIn(0f,1f);LiveCapture.setGain(value)}
     @Synchronized fun variant(value:Int){session?.variant(value);clearEvents()}
-    private fun updateAudio(){sound?.active=visible||background}
+    private fun updateAudio(){sound?.active=!exporting&&(visible||background)}
     @Synchronized fun play(value:Boolean){session?.playing=value}
     @Synchronized fun speed(value:Double){session?.speed=value}
     @Synchronized fun parameter(value:Int){session?.parameter(value);parameter=value;clearEvents()}
@@ -36,7 +38,7 @@ object StudioRuntime {
     @Synchronized fun select(id:String){val s=checkNotNull(session);if(s.id!=id){s.switchTo(id);parameter=initialParameter(id);clearEvents()}}
     @Synchronized fun frame(elapsed:Long,fromBackground:Boolean):Any {
         val s=checkNotNull(session)
-        val shouldAdvance=if(fromBackground) background&&!visible else visible
+        val shouldAdvance=!exporting&&(if(fromBackground) background&&!visible else visible)
         if(shouldAdvance)s.advanceLive(elapsed.coerceAtLeast(0))
         val f=s.snapshot()
         if(shouldAdvance&&s.playing){

@@ -47,7 +47,7 @@ object ViewerCinema {
         require(aspect>0.0)
         val p=phase(f);val az=azimuth(f.variant,f.stage,p)
         val main=NestedCinema.active(f);val next=successor(f)
-        val start=max(10.0,7.5/aspect);val middle=start*0.72
+        val start=max(10.0,7.5/aspect);val middle=start*0.86
         val mainTarget=V(main.center.x*PAN,0.0,main.center.z*PAN)
         val nextTarget=V(next.center.x*PAN,0.0,next.center.z*PAN)
         val target:V

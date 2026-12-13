@@ -205,6 +205,82 @@ for depth in (0,12,24):
     images.append(image)
     print("PASS: fractal depth",depth,"distinct colors",len(colors))
 assert len(set(images))==3
+
+# Cinematic fractal: exact runtime shader and high-precision route data.
+import math
+from decimal import Decimal, localcontext
+source=pathlib.Path("app/src/main/kotlin/com/techwadh/store/CinematicFractalPainter.kt").read_text()
+shaders=re.findall(r'"""\s*(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
+assert len(shaders)==2
+vs=compile_shader(0x8B31,shaders[0]);fs=compile_shader(0x8B30,shaders[1])
+prog=bind(G,"glCreateProgram",U)()
+for sh in (vs,fs):bind(G,"glAttachShader",None,U,U)(prog,sh)
+bind(G,"glLinkProgram",None,U)(prog)
+bind(G,"glGetProgramiv",None,U,U,C.POINTER(I))(prog,0x8B82,C.byref(status))
+bind(G,"glGetProgramInfoLog",None,U,I,C.POINTER(I),P)(prog,len(log),None,log)
+assert status.value,log.value.decode()
+# Higher resolution than the legacy smoke pbuffer, for geometry/detail checks.
+W,H=64,112
+large=bind(E,"eglCreatePbufferSurface",P,P,P,C.POINTER(I))(display,config,(I*5)(0x3057,W,0x3056,H,0x3038))
+assert large and bind(E,"eglMakeCurrent",U,P,P,P,P)(display,large,large,ctx)
+bind(G,"glUseProgram",None,U)(prog)
+bind(G,"glViewport",None,I,I,I,I)(0,0,W,H)
+uniform_i=bind(G,"glUniform1i",None,I,I)
+uniform_f=bind(G,"glUniform1f",None,I,F)
+uniform_2=bind(G,"glUniform2f",None,I,F,F)
+uniform_3=bind(G,"glUniform3f",None,I,F,F,F)
+for name,value in [(b"uOrbit",0),(b"uStyle",0)]:uniform_i(loc(prog,name),value)
+for name,value in [(b"uAspect",W/H),(b"uMirror",1),(b"uAngle",0),(b"uPhase",.2),(b"uOpacity",1)]:uniform_f(loc(prog,name),value)
+for name,c in [(b"uA",(.2,.9,.6)),(b"uB",(.6,.2,.9)),(b"uBg",(.02,.03,.05))]:uniform_3(loc(prog,name),*c)
+routes=re.findall(r'Route\("([^"]+)","([^"]+)",([.\d]+),data\("""(.*?)"""\)\)',pathlib.Path("engine-core/src/main/kotlin/com/techwadh/engine/FractalRoutes.kt").read_text(),re.S)
+assert len(routes)==3
+tex=U()
+bind(G,"glGenTextures",None,I,C.POINTER(U))(1,C.byref(tex))
+bind(G,"glActiveTexture",None,U)(0x84C0)
+bind(G,"glBindTexture",None,U,U)(0x0DE1,tex.value)
+for name in (0x2800,0x2801):bind(G,"glTexParameteri",None,U,U,I)(0x0DE1,name,0x2600)
+for index,(re0,im0,initial,raw) in enumerate(routes):
+    points=[0.0,0.0]
+    with localcontext() as mc:
+        mc.prec=80
+        cr,ci=Decimal(re0),Decimal(im0)
+        x=y=Decimal(0)
+        for i in range(2400):
+            x,y=x*x-y*y+cr,2*x*y+ci
+            points.extend((float(x),float(y)))
+            if x*x+y*y>256:break
+    n=len(points)//2
+    points.extend([0.0]*(6144-len(points)))
+    bind(G,"glTexImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,0x8230,1024,3,0,0x8227,0x1406,(F*6144)(*points))
+    uniform_i(loc(prog,b"uSize"),n)
+    initial=float(initial)
+    offsets=[float(x) for x in re.split(r"[,\s]+",raw.strip())]
+    assert len(offsets)==58
+    hashes=set()
+    for depth in (6,12,20,26):
+        span=5.6*10**-depth
+        level=(depth-math.log10(5.6/initial))/math.log10(8)
+        q=max(0,min(28,level));k=min(27,int(q));t=q-k;t=t*t*(3-2*t)
+        ss=initial/8**k
+        ox=(offsets[2*k]*ss*(1-t)+offsets[2*k+2]*ss/8*t)/span
+        oy=(offsets[2*k+1]*ss*(1-t)+offsets[2*k+3]*ss/8*t)/span
+        uniform_i(loc(prog,b"uLimit"),min(2400,round(450+75*max(0,level))))
+        uniform_f(loc(prog,b"uSpan"),span);uniform_2(loc(prog,b"uOffset"),ox,oy)
+        bind(G,"glClear",None,U)(0x4000)
+        bind(G,"glDrawArrays",None,U,I,I)(5,0,4)
+        pix=(C.c_ubyte*(W*H*4))()
+        bind(G,"glReadPixels",None,I,I,I,I,U,U,P)(0,0,W,H,0x1908,0x1401,pix)
+        assert bind(G,"glGetError",U)()==0
+        pixels=bytes(pix)
+        rgb=[pixels[i:i+3] for i in range(0,len(pixels),4)]
+        edges=sum(sum(abs(a-b) for a,b in zip(rgb[i],rgb[i-1]))>45 for i in range(len(rgb)) if i%W)
+        assert len(set(rgb))>60 and edges>W*H*.08,("Sparse cinematic fractal",index,depth,len(set(rgb)),edges)
+        hashes.add(pixels)
+        print("PASS: cinematic route",index,"depth",depth,"colors",len(set(rgb)),"horizontal edge fraction",round(edges/(W*H),3),flush=True)
+    assert len(hashes)==4
+bind(G,"glDeleteTextures",None,I,C.POINTER(U))(1,C.byref(tex))
+assert bind(E,"eglMakeCurrent",U,P,P,P,P)(display,surface,surface,ctx)
+bind(E,"eglDestroySurface",U,P,P)(display,large)
 bind(E,"eglMakeCurrent",U,P,P,P,P)(display,None,None,None)
 bind(E,"eglDestroyContext",U,P,P)(display,ctx)
 bind(E,"eglDestroySurface",U,P,P)(display,surface)

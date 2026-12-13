@@ -21,6 +21,8 @@ class MarbleFountainTest{
             val f=a.snapshot();val g=b.snapshot()
             assertTrue(f.impacts>0);assertTrue(f.count in 1..FountainDesign.CAPACITY)
             assertEquals(f.impacts,g.impacts);assertArrayEquals(f.packed,g.packed,0f)
+            assertTrue(f.mechanical);assertTrue(f.launches>0);assertEquals(f.launches,g.launches)
+            assertArrayEquals(f.depth,g.depth,0f);assertArrayEquals(f.levers,g.levers,0f)
             for(i in 0 until f.count){assertTrue(f.packed[i*3] in -4.05f..4.05f);assertTrue(f.packed[i*3+1] in 0f..12f)}
         }
     }

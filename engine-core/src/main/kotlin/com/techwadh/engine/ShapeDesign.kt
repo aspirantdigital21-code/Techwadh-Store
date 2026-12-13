@@ -8,8 +8,8 @@ data class ShapeDesign(val preset:Int=0,val material:Int=0,val pattern:Int=0,val
         require(preset!=5 || (material==0&&pattern==0&&movement==0&&!evolution&&mode==0))
     }
     fun encode()=preset or (material shl 4) or (pattern shl 8) or (movement shl 12) or (if(evolution)65536 else 0) or (mode shl 17)
-    fun finishMaterial(stage:Long)=if(evolution)1+Math.floorMod(stage*5+stage/7+material,(materials.size-1).toLong()).toInt() else material
-    fun finishPattern(stage:Long)=if(evolution)Math.floorMod(stage*3+stage/5+pattern,patterns.size.toLong()).toInt() else pattern
+    fun finishMaterial(stage:Long)=if(evolution||mode==5)1+Math.floorMod(stage*5+stage/7+material,(materials.size-1).toLong()).toInt() else material
+    fun finishPattern(stage:Long)=if(evolution||mode==5)Math.floorMod(stage*3+stage/5+pattern,patterns.size.toLong()).toInt() else pattern
     companion object{
         val modes=listOf("Infinite nesting","Mixed geometry","Multi-block fusion","Reverse continuum","Double continuum","Random shape evolution")
         val materials=listOf("Studio default","Glossy ceramic","Matte satin","Polished metal","Neon emissive","Iridescent coat","Frosted opaque")

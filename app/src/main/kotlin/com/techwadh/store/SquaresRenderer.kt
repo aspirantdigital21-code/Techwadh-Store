@@ -80,7 +80,15 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
             val title=when(frame){
                 is SquareFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" tiles  ·  Level "+frame.depth
                 is ParticleFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" / "+frame.limit+" particles  ·  "+frame.hits+" hits"
-                is CubeFrame->"${frame.rolls} rolls · ${frame.fits} fits · ${frame.phase}"
+                is CubeFrame->{
+                    val mode=if(frame.trackD==com.techwadh.engine.ShapeNesting.MOTION_V2)com.techwadh.engine.ShapeDesign.decode(frame.variant).mode else 0
+                    when(mode){
+                        2->"${frame.rolls} pieces · ${frame.fits} assemblies"
+                        3->"${frame.rolls} turns · ${frame.fits} releases"
+                        4->"${frame.rolls} rolls · ${frame.fits} fits · Dual"
+                        else->"${frame.rolls} rolls · ${frame.fits} fits · ${frame.phase}"
+                    }
+                }
                 else->""
             }
             report(StudioRuntime.state().id,title,if(failure.isEmpty())gpu+"\n"+stats else failure)

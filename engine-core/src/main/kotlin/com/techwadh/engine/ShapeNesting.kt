@@ -29,7 +29,6 @@ object ShapeNesting {
     }
     fun shape(variant:Int)=when(ShapeDesign.decode(variant).preset){6->Shape.HEX;7->Shape.TRIANGLE;8->Shape.DISC;9->Shape.OCTAGON;10->Shape.DIAMOND;11->Shape.PENTAGON;12->Shape.STAR;13->Shape.CROSS;else->Shape.SQUARE}
     fun shapeAt(variant:Int,stage:Long):Shape {
-        val d=ShapeDesign.decode(variant)
         return shape(stageVariant(variant,stage))
     }
     fun stageVariant(variant:Int,stage:Long):Int{
@@ -37,9 +36,18 @@ object ShapeNesting {
         if(d.mode!=1&&d.mode!=5)return variant
         val start=ShapeDesign.shapePresets.indexOf(if(d.preset in 0..4)0 else d.preset).coerceAtLeast(0)
         val shift=if(d.mode==1)stage else {
-            // A deterministic permutation cycle, no consecutive equal shapes.
+            // Deterministic seeded permutation per nine-generation block.
+            // Index zero stays selected; the other eight are shuffled, avoiding repeats at boundaries.
             val index=Math.floorMod(stage,9L).toInt()
-            val order=intArrayOf(0,4,7,2,8,5,1,6,3)
+            val order=IntArray(9){it}
+            var seed=Math.floorDiv(stage,9L)*-7046029254386353131L+d.preset
+            for(k in 8 downTo 2){
+                seed=(seed xor (seed ushr 30))*-4658895280553007687L
+                seed=(seed xor (seed ushr 27))*-7723592293110705685L
+                seed=seed xor (seed ushr 31)
+                val j=1+Math.floorMod(seed,k.toLong()).toInt()
+                val value=order[k];order[k]=order[j];order[j]=value
+            }
             order[index].toLong()
         }
         return d.copy(preset=ShapeDesign.shapePresets[Math.floorMod(start.toLong()+shift,9L).toInt()],mode=0).encode()

@@ -11,6 +11,8 @@ import com.techwadh.engine.ViewerCinema
 import com.techwadh.engine.ShapeNesting
 import com.techwadh.engine.ShapeMesh
 import com.techwadh.engine.ShapeDesign
+import com.techwadh.engine.AdaptiveShellMesh
+import com.techwadh.engine.ContinuumModes
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.*
@@ -22,7 +24,8 @@ class CubePainter:AutoCloseable{
     private var modelLoc=-1;private var vpLoc=-1;private var colorLoc=-1;private var eyeLoc=-1;private var styleLoc=-1;private var detailLoc=-1;private var ballLoc=-1;private var contactLoc=-1
     private data class MeshBuffer(val vao:Int,val vbo:Int,val vertices:Int)
     private data class ShapeBuffers(val body:MeshBuffer,val panels:MeshBuffer)
-    private val shapeBuffers=LinkedHashMap<Pair<ShapeNesting.Shape,Int>,ShapeBuffers>(16,0.75f,true)
+    private data class ShellKey(val outer:ShapeNesting.Shape,val inner:ShapeNesting.Shape,val pattern:Int,val sector:Int,val adaptive:Boolean)
+    private val shapeBuffers=LinkedHashMap<ShellKey,ShapeBuffers>(24,0.75f,true)
     private var finishLoc=-1
     private var premiumLoc=-1
     private val shellRoot=FloatArray(16)
@@ -108,7 +111,19 @@ class CubePainter:AutoCloseable{
     }
     fun draw(f:CubeFrame,w:Int,h:Int,look:StudioLook){
         check(program!=0)
-        if(f.trackD==ShapeNesting.MARKER&&f.trackW==0){drawShape(f,w,h,look);return}
+        if(f.trackW==0&&(f.trackD==ShapeNesting.MARKER||f.trackD==ShapeNesting.MOTION_V2)){
+            if(f.trackD==ShapeNesting.MOTION_V2&&ShapeDesign.decode(f.variant).mode==4&&h>=2){
+                val lower=h/2;val upper=h-lower
+                G.glEnable(G.GL_SCISSOR_TEST)
+                try{
+                    G.glViewport(0,lower,w,upper);G.glScissor(0,lower,w,upper)
+                    drawShape(f,w,upper,look)
+                    G.glViewport(0,0,w,lower);G.glScissor(0,0,w,lower)
+                    drawShape(ContinuumModes.second(f),w,lower,look)
+                }finally{G.glDisable(G.GL_SCISSOR_TEST);G.glViewport(0,0,w,h)}
+            }else drawShape(f,w,h,look)
+            return
+        }
         G.glUseProgram(program);G.glUniform1i(premiumLoc,0);G.glUniform1i(finishLoc,0)
         if(f.trackW==0&&f.trackD in -2..-1){drawCinema(f,w,h,look);return}
         if(f.trackW==0&&f.trackD==0){drawNested(f,w,h,look);return}
@@ -234,15 +249,15 @@ class CubePainter:AutoCloseable{
         }catch(e:Exception){if(a!=0)G.glDeleteVertexArrays(1,intArrayOf(a),0);if(b!=0)G.glDeleteBuffers(1,intArrayOf(b),0);throw e}
         finally{G.glBindVertexArray(0);G.glBindBuffer(G.GL_ARRAY_BUFFER,0)}
     }
-    private fun dispose(b:MeshBuffer){G.glDeleteVertexArrays(1,intArrayOf(b.vao),0);G.glDeleteBuffers(1,intArrayOf(b.vbo),0)}
-    private fun buffers(shape:ShapeNesting.Shape,pattern:Int):ShapeBuffers{
-        val key=shape to pattern
+    private fun dispose(b:MeshBuffer){if(b.vao==0)return;G.glDeleteVertexArrays(1,intArrayOf(b.vao),0);G.glDeleteBuffers(1,intArrayOf(b.vbo),0)}
+    private fun buffers(shape:ShapeNesting.Shape,inner:ShapeNesting.Shape,pattern:Int,sector:Int=-1,adaptive:Boolean=false):ShapeBuffers{
+        val key=ShellKey(shape,inner,pattern,sector,adaptive)
         shapeBuffers[key]?.let{return it}
-        if(shapeBuffers.size>=12){
+        if(shapeBuffers.size>=24){
             val iterator=shapeBuffers.entries.iterator();val old=iterator.next().value
             dispose(old.body);dispose(old.panels);iterator.remove()
         }
-        val mesh=ShapeMesh.build(shape,pattern);val body=uploadShape(mesh.body)
+        val mesh=if(adaptive||sector>=0||shape!=inner)AdaptiveShellMesh.build(shape,inner,pattern,sector) else ShapeMesh.build(shape,pattern);val body=uploadShape(mesh.body)
         val result=try{ShapeBuffers(body,if(mesh.panels.isEmpty())MeshBuffer(0,0,0)else uploadShape(mesh.panels))}catch(e:Exception){dispose(body);throw e}
         shapeBuffers[key]=result;return result
     }
@@ -252,8 +267,11 @@ class CubePainter:AutoCloseable{
         G.glDrawArrays(G.GL_TRIANGLES,0,b.vertices)
     }
     private fun drawShape(f:CubeFrame,w:Int,h:Int,look:StudioLook){
-        val aspect=w.toDouble()/h.coerceAtLeast(1);val cam=ShapeNesting.camera(f,aspect)
-        val shape=ShapeNesting.shape(f.variant);val design=ShapeDesign.decode(f.variant)
+        val design=ShapeDesign.decode(f.variant);val v2=f.trackD==ShapeNesting.MOTION_V2
+        val fusion=v2&&design.mode==2
+        val aspect=w.toDouble()/h.coerceAtLeast(1)
+        val cam=if(fusion)ContinuumModes.fusionCamera(f,aspect) else ShapeNesting.camera(f,aspect)
+        fun shapeAt(level:Long)=if(v2)ShapeNesting.shapeAt(f.variant,level) else ShapeNesting.shape(f.variant)
         val eye=cam.eye;val target=cam.target
         Matrix.setLookAtM(view,0,eye.x.toFloat(),eye.y.toFloat(),eye.z.toFloat(),target.x.toFloat(),target.y.toFloat(),target.z.toFloat(),0f,1f,0f)
         val scale=if(f.phase=="Zoom")NestedCube.zoomScale(f.local) else 1f
@@ -266,11 +284,14 @@ class CubePainter:AutoCloseable{
         val main=NestedCinema.active(f);val next=ShapeNesting.successor(f)
         val active=if(f.phase=="Zoom")next else main
         fun shadow(){
-            G.glUniform4f(contactLoc,active.center.x.toFloat(),active.center.z.toFloat(),active.size.toFloat()*1.10f,if(f.phase=="Fitted")0f else 0.46f)
+            if(fusion)G.glUniform4f(contactLoc,0f,0f,1f,if(f.phase=="Fitted")0f else 0.28f)
+            else G.glUniform4f(contactLoc,active.center.x.toFloat(),active.center.z.toFloat(),active.size.toFloat()*1.10f,if(f.phase=="Fitted")0f else 0.46f)
         }
-        fun drawShell(a:NestedCinema.Incoming,level:Long){
+        fun drawShell(a:NestedCinema.Incoming,level:Long,sector:Int=-1){
+            val shape=shapeAt(level);val inner=shapeAt(level+1)
             val c=nestedColor(level,design.preset,look)
-            val pattern=design.finishPattern(level);val mesh=buffers(shape,pattern)
+            val pattern=design.finishPattern(level)
+            val mesh=buffers(shape,inner,pattern,sector,fusion||shape!=inner)
             G.glUniform1i(finishLoc,design.finishMaterial(level))
             Matrix.setIdentityM(model,0);Matrix.translateM(model,0,a.center.x.toFloat(),a.center.y.toFloat(),a.center.z.toFloat())
             if(a.angle!=0f)Matrix.rotateM(model,0,a.angle,a.axisX,0f,a.axisZ)
@@ -279,14 +300,27 @@ class CubePainter:AutoCloseable{
             shapeModel(mesh.body,tint(c,Color.BLACK,0.15f))
             G.glUniform1i(detailLoc,0);if(mesh.panels.vertices>0)shapeModel(mesh.panels,c)
         }
+        fun stationary(level:Long,size:Double,lift:Double=0.0)=NestedCinema.Incoming(
+            NestedCinema.V(0.0,(-shapeAt(level).height/2+lift)*size,0.0),0f,1f,0f,size)
         shadow()
         for(k in 4 downTo 1){
-            val size=3.0.pow(k)
-            drawShell(NestedCinema.Incoming(NestedCinema.V(0.0,-size*shape.height/2,0.0),0f,1f,0f,size),f.stage-k)
+            val size=3.0.pow(k);val level=f.stage-k
+            drawShell(stationary(level,size),level)
         }
         if(f.phase!="Zoom")G.glUniform4f(contactLoc,0f,0f,1f,0f)
-        drawShell(main,f.stage)
-        G.glUniform4f(contactLoc,0f,0f,1f,0f);drawShell(next,f.stage+1)
+        if(fusion){
+            for(part in 0..3)drawShell(stationary(f.stage,1.0,ContinuumModes.fusionLift(f,part)),f.stage,part)
+            if(f.phase=="Zoom"){
+                G.glUniform4f(contactLoc,0f,0f,1f,0f)
+                val hNext=shapeAt(f.stage+1).height
+                val q=NestedCube.smooth(f.local.toDouble())
+                val lift=hNext*(2.4+4.0*(1-q))
+                for(part in 0..3)drawShell(stationary(f.stage+1,NestedCube.RATIO.toDouble(),lift),f.stage+1,part)
+            }
+        }else{
+            drawShell(main,f.stage)
+            G.glUniform4f(contactLoc,0f,0f,1f,0f);drawShell(next,f.stage+1)
+        }
         G.glUniform1i(premiumLoc,0);G.glUniform1i(finishLoc,0);G.glBindVertexArray(0);G.glDisable(G.GL_DEPTH_TEST)
     }
     private fun gridCount(variant:Int)=when(variant){0->3;1->4;2->2;3->3;else->5}

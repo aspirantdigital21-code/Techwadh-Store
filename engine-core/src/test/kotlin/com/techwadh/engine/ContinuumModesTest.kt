@@ -15,6 +15,21 @@ class ContinuumModesTest {
             assertTrue(f.y<ShapeNesting.shapeAt(v,stage).height/2)
         }
     }
+    @Test fun mixedCameraAndPoseScaleHandoff(){
+        val d=ContinuumModes.duration(.5)
+        for(mode in listOf(0,1,5))for(s in 0L..18L){
+            val v=ShapeDesign(12,mode=mode).encode()
+            val before=ContinuumModes.frame((s+1)*d-1e-7,v,2).copy(local=1f)
+            val after=ContinuumModes.frame((s+1)*d+1e-7,v,2)
+            val next=ShapeNesting.successor(before)
+            val r=NestedCube.RATIO.toDouble()
+            assertEquals(next.center.x/r,after.x.toDouble(),.0001)
+            assertEquals(next.center.y/r,after.y.toDouble(),.0001)
+            assertEquals(next.center.z/r,after.z.toDouble(),.0001)
+            val a=ShapeNesting.camera(before,9.0/16);val b=ShapeNesting.camera(after,9.0/16)
+            assertEquals(a.eye.x/r,b.eye.x,.004);assertEquals(a.eye.y/r,b.eye.y,.004);assertEquals(a.eye.z/r,b.eye.z,.004)
+        }
+    }
     @Test fun deterministicMixedAndReverse(){
         val mixed=ShapeDesign(mode=1).encode()
         assertEquals(9,(0L..8L).map{ShapeNesting.shapeAt(mixed,it)}.toSet().size)

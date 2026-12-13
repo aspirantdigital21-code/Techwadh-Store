@@ -134,11 +134,12 @@ for i in range(10):
 world.box(concrete,-7,2.05,78,9,.25,9)
 world.ring(silver,-7,2.2,78,3.3,.38,3.1,32)
 world.ellipsoid(water,-7,2.58,78,3.05,.06,3.05,24,4)
+jets=Mesh()
 for i in range(12):
     a=2*P*i/12
     for j in range(8):
         t=j/7;rad=.45+2*t
-        world.ellipsoid(water,-7+rad*math.cos(a),2.7+2.0*4*t*(1-t),78+rad*math.sin(a),.075,.1,.075,6,4)
+        jets.ellipsoid(water,rad*math.cos(a),2.0*4*t*(1-t),rad*math.sin(a),.075,.1,.075,6,4)
 # Ocean surface / open glass passage. One material batch for each.
 world.box(water,0,0,145,78,.06,88)
 for z in range(106,177):
@@ -157,9 +158,19 @@ for z in range(106,177):
 # Destination lit platform, separated from main track.
 world.box(concrete,-2.6,-7.28,165,3.0,.4,11)
 world.box(lamp,-1.1,-7.05,165,.12,.04,11)
-for i in range(6):
-    world.ellipsoid(cloud,-22+9*i,19+2*math.sin(i),20+10*i,6,1.4,3,12,6)
 node("JourneyWorld",world.finish("Original landscape and rail"))
+node("FountainJets",jets.finish("Fountain jets"))
+clouds=Mesh()
+for i in range(6):
+    clouds.ellipsoid(cloud,-22+9*i,19+2*math.sin(i),20+10*i,6,1.4,3,12,6)
+node("CloudBank",clouds.finish("Cloud bank"))
+fish=Mesh()
+fish.ellipsoid(silver,0,0,0,.65,.24,.18,12,6)
+fish.tri(coral,(-.50,0,0),(-.92,.28,0),(-.92,-.28,0))
+fish.tri(coral,(-.50,0,.02),(-.92,-.28,.02),(-.92,.28,.02))
+fish.ellipsoid(dark,.4,.06,.155,.055,.055,.025,8,4)
+fishmesh=fish.finish("Original small fish")
+for i in range(8):node("Fish"+str(i),fishmesh)
 # Rounded aerodynamic cross sections with tapered cab ends; each car is an instanced node.
 def train(lead):
     m=Mesh()
@@ -195,16 +206,20 @@ doc=dict(asset=dict(version="2.0",generator="TechWadh original flagship generato
 j=json.dumps(doc,separators=(",",":")).encode();j+=b" "*((-len(j))%4)
 while len(binbuf)%4:binbuf.append(0)
 glb=struct.pack("<III",0x46546c67,2,12+8+len(j)+8+len(binbuf))+struct.pack("<II",len(j),0x4e4f534a)+j+struct.pack("<II",len(binbuf),0x004e4942)+binbuf
-assert len(glb)<18_000_000 and len(nodes)==5 and all(a["count"]%3==0 for a in access)
+assert len(glb)<18_000_000 and len(nodes)==15 and all(a["count"]%3==0 for a in access)
 (out/"flagship.glb").write_bytes(glb)
 # Original multi-chime horn (not recorded, no reference sampling).
 rate=24000
-for name,duration in [("horn",1.35),("bell",.9)]:
+for name,duration in [("horn",1.35),("bell",.9),("rolling",4.0)]:
     samples=[]
     for i in range(int(rate*duration)):
         t=i/rate;env=min(1,t/.055)*min(1,(duration-t)/.16)
         if name=="horn":y=sum(math.sin(2*P*f*t+.06*math.sin(2*P*4*t)) for f in (220,277.18,329.63))*.15+sum(math.sin(2*P*f*2*t) for f in (220,277.18,329.63))*.035
-        else:y=.32*math.sin(2*P*784*t)*math.exp(-t*5)+.17*math.sin(2*P*1175*t)*math.exp(-t*8)
+        elif name=="bell":y=.32*math.sin(2*P*784*t)*math.exp(-t*5)+.17*math.sin(2*P*1175*t)*math.exp(-t*8)
+        else:
+            env=1.0
+            y=.20*math.sin(2*P*45*t)+.10*math.sin(2*P*90*t)+.055*math.sin(2*P*157*t)+.06*math.sin(2*P*287*t)*math.sin(2*P*43*t)
+            phase=(t*5)%1.0;y+=.12*math.exp(-phase*27)*(1-math.exp(-phase*160))*math.sin(2*P*745*t)
         samples.append(int(max(-1,min(1,y*env))*32760))
     with wave.open(str(out/(name+".wav")),"wb") as f:f.setparams((1,2,rate,0,"NONE","not compressed"));f.writeframes(struct.pack("<"+"h"*len(samples),*samples))
 print("Flagship GLB generated:",len(glb),"bytes;",len(meshes),"meshes,",len(materials),"PBR materials")

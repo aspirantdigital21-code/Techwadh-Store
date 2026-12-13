@@ -36,6 +36,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
     private var gpu="";private var failure="";private var look=StudioLook()
     private var sampleStart=0L;private var sampleFrames=0;private var sampleWorst=0.0
     private var stats="";private var reportedDepth=-1
+    private var simMs=0.0;private var submitMs=0.0;private var captureMs=0.0;private var stageSamples=0
     fun setLook(value:StudioLook){look=value}
     fun setVariant(value:Int){variant=when(StudioRuntime.state().id){"cube-continuum"->if(com.techwadh.engine.ShapeDesign.valid(value))value else 0;"helix-railway"->if(com.techwadh.engine.RailDesign.valid(value))value else 100;else->value.coerceIn(0,4)};StudioRuntime.variant(variant);last=0}
     fun setPlaying(value:Boolean){StudioRuntime.play(value);last=0}
@@ -67,13 +68,17 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
             if (now-sampleStart >= 1_000_000_000L) {
                 val fps=sampleFrames*1e9/(now-sampleStart)
                 stats=java.lang.String.format(java.util.Locale.US,"%.1f callback fps · max %.1f ms",fps,sampleWorst)
+                if(stageSamples>0)stats+=java.lang.String.format(java.util.Locale.US," · CPU sim %.1f / submit %.1f / capture %.1f ms",simMs/stageSamples,submitMs/stageSamples,captureMs/stageSamples)
+                simMs=0.0;submitMs=0.0;captureMs=0.0;stageSamples=0
                 sampleStart=now; sampleFrames=0; sampleWorst=0.0
             }
         }
         last=now
-        val frame=StudioRuntime.frame(elapsed,false)
+        val simStart=System.nanoTime();val frame=StudioRuntime.frame(elapsed,false);val simEnd=System.nanoTime()
         try{painter?.draw(frame,width,height,look,variant)?:run{G.glClearColor(0.025f,0.04f,0.075f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}}catch(e:Exception){failure="Renderer error: "+e.message;G.glDisable(G.GL_DEPTH_TEST);G.glClearColor(0.025f,0.04f,0.075f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}
+        val submitEnd=System.nanoTime()
         if(failure.isEmpty()&&painter!=null)LiveCapture.offer(frame,look,variant,now)
+        if(frame is StackFrame){simMs+=(simEnd-simStart)/1e6;submitMs+=(submitEnd-simEnd)/1e6;captureMs+=(System.nanoTime()-submitEnd)/1e6;stageSamples++}
         still.getAndSet(null)?.let{request->
             val result=runCatching{check(failure.isEmpty()){failure};FrozenPreview.render(checkNotNull(painter),frame,look,variant,request.w,request.h)}
             request.callback(result)
@@ -99,7 +104,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
                 }
                 else->""
             }
-            report(StudioRuntime.state().id,title,if(failure.isEmpty())gpu+"\n"+stats else failure)
+            report(StudioRuntime.state().id,title,if(failure.isEmpty())gpu+"\n"+stats+(if(frame is StackFrame)" · debris "+frame.debris.size/7 else "") else failure)
         }
     }
 }

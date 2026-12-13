@@ -31,6 +31,7 @@ class StackPainter:AutoCloseable{
         var scratch:FloatBuffer?=null
         fun upload(batch:Batch,usage:Int){
             count=batch.count
+            if(count==0)return
             var b=scratch
             if(b==null||b.capacity()<batch.length){
                 b=ByteBuffer.allocateDirect(max(19,batch.data.size)*4).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -209,7 +210,14 @@ class StackPainter:AutoCloseable{
     fun draw(f:StackFrame,width:Int,height:Int,look:StudioLook){
         scenery.draw(f,width,height,look.backdrop)
         boxes.clear();cylinders.clear();spheres.clear();sectors.clear();waves.clear();shapeBatches.forEach{it.clear()}
-        val origin=f.camera;val last=min(f.total,f.cleared+58)
+        val aspect=width.toDouble().coerceAtLeast(1.0)/height.coerceAtLeast(1)
+        val worldH=max(8.6,4.95/aspect);val worldW=worldH*aspect
+        val eye=V(0.0,5.1,10.8);val cy=-2.2
+        val origin=f.camera
+        // Camera looks down: vertical projection is .828*y - .560*z relative to target.
+        // Include a generous 2.5-world-unit object margin; omit only invisible layers.
+        val layerLimit=ceil((worldH*.5+4.5)/(.828*D.SPACE)).toInt().coerceAtLeast(20)
+        val last=min(f.total,f.cleared+layerLimit)
         val shaftTop=origin-2.8;val shaftBottom=min(f.total*D.SPACE+1.0,origin+19)
         val hazard=rgb(28,34,45);val shaft=rgb(220,231,239)
         cylinder(V(0.0,origin-(shaftTop+shaftBottom)*.5,0.0),.48,max(.1,shaftBottom-shaftTop),shaft)
@@ -241,6 +249,8 @@ class StackPainter:AutoCloseable{
             val a=f.debris[k+3].toDouble();val tilt=f.debris[k+4].toDouble()
             val c=if(f.debris[k+6]>.5f)hazard else mix(paletteA,paletteB,f.debris[k+5].toDouble())
             val p=V(f.debris[k].toDouble(),origin-f.debris[k+1],f.debris[k+2].toDouble())
+            val vertical=.828*(p.y-cy)-.560*p.z
+            if(abs(p.x)>worldW*.5+1.4||abs(vertical)>worldH*.5+1.4)continue
             if(f.geometry==2){
                 val j=k/7*10;val sector=f.rigid[j].toInt().coerceIn(0,D.SEGMENTS-1)
                 fun axis(n:Int)=V(f.rigid[j+n].toDouble(),f.rigid[j+n+1].toDouble(),f.rigid[j+n+2].toDouble())
@@ -297,9 +307,6 @@ class StackPainter:AutoCloseable{
             if(shapeMeshes[f.variant][i]==null)shapeMeshes[f.variant][i]=mesh(false,shape=f.variant,part=i)
             checkNotNull(shapeStreams[i]).upload(shapeBatches[i],G.GL_STREAM_DRAW)
         }
-        val aspect=width.toDouble().coerceAtLeast(1.0)/height.coerceAtLeast(1)
-        val worldH=max(8.6,4.95/aspect);val worldW=worldH*aspect
-        val eye=V(0.0,5.1,10.8);val cy=-2.2
         Matrix.setLookAtM(view,0,eye.x.toFloat(),eye.y.toFloat(),eye.z.toFloat(),0f,cy.toFloat(),0f,0f,1f,0f)
         Matrix.orthoM(projection,0,(-worldW*.5).toFloat(),(worldW*.5).toFloat(),(-worldH*.5).toFloat(),(worldH*.5).toFloat(),.1f,60f)
         Matrix.multiplyMM(vp,0,projection,0,view,0)

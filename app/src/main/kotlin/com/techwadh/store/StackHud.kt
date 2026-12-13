@@ -10,6 +10,8 @@ import kotlin.math.*
 class StackHud:AutoCloseable{
     private var program=0;private var vao=0;private var texture=0
     private var bitmap:Bitmap?=null;private var key=""
+    private var region=-1;private var image=-1
+    private val font=Typeface.create("sans-serif-medium",Typeface.NORMAL)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     fun initialize(){
         fun shader(type:Int,src:String):Int{
@@ -17,8 +19,8 @@ class StackHud:AutoCloseable{
             val ok=IntArray(1);G.glGetShaderiv(id,G.GL_COMPILE_STATUS,ok,0);check(ok[0]!=0){G.glGetShaderInfoLog(id)};return id
         }
         val v=shader(G.GL_VERTEX_SHADER,"""#version 300 es
-            out vec2 uv;
-            void main(){vec2 p=vec2(float(gl_VertexID&1),float((gl_VertexID>>1)&1));uv=vec2(p.x,1.0-p.y);gl_Position=vec4(p*2.0-1.0,0.0,1.0);}
+            out vec2 uv;uniform vec2 uRegion;
+            void main(){vec2 p=vec2(float(gl_VertexID&1),float((gl_VertexID>>1)&1));uv=vec2(p.x,1.0-p.y);gl_Position=vec4(p.x*2.0-1.0,(uRegion.x+p.y*uRegion.y)*2.0-1.0,0.0,1.0);}
         """.trimIndent())
         val f=shader(G.GL_FRAGMENT_SHADER,"""#version 300 es
             precision mediump float;
@@ -27,13 +29,19 @@ class StackHud:AutoCloseable{
         """.trimIndent())
         program=G.glCreateProgram();G.glAttachShader(program,v);G.glAttachShader(program,f);G.glLinkProgram(program);G.glDeleteShader(v);G.glDeleteShader(f)
         val n=IntArray(1);G.glGetProgramiv(program,G.GL_LINK_STATUS,n,0);check(n[0]!=0){G.glGetProgramInfoLog(program)}
+        region=G.glGetUniformLocation(program,"uRegion");image=G.glGetUniformLocation(program,"image")
         G.glGenVertexArrays(1,n,0);vao=n[0];G.glGenTextures(1,n,0);texture=n[0]
         G.glBindTexture(G.GL_TEXTURE_2D,texture)
         G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_MIN_FILTER,G.GL_LINEAR);G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_MAG_FILTER,G.GL_LINEAR)
         G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_WRAP_S,G.GL_CLAMP_TO_EDGE);G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_WRAP_T,G.GL_CLAMP_TO_EDGE)
     }
     fun draw(f:StackFrame,w:Int,h:Int){
-        val bw=min(720,w.coerceAtLeast(1));val bh=(bw.toDouble()*h/w.coerceAtLeast(1)).roundToInt().coerceIn(1,1600)
+        val bw=min(720,w.coerceAtLeast(1));val fullH=(bw.toDouble()*h/w.coerceAtLeast(1)).roundToInt().coerceIn(1,1600)
+        val scale=min(bw/480f,fullH/410f)
+        // Normal auto gameplay only needs the score/charge strip. Keep full
+        // HUD for manual prompts and terminal states, avoiding any visual loss.
+        val compact=f.automatic&&f.status==0
+        val bh=if(compact)min(fullH,ceil(170*scale).toInt().coerceAtLeast(1))else fullH
         val new=bitmap?.width!=bw||bitmap?.height!=bh
         if(new){bitmap?.recycle();bitmap=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888);key=""}
         val b=checkNotNull(bitmap)
@@ -42,10 +50,10 @@ class StackHud:AutoCloseable{
         G.glActiveTexture(G.GL_TEXTURE0);G.glBindTexture(G.GL_TEXTURE_2D,texture)
         if(token!=key){
             key=token;b.eraseColor(Color.TRANSPARENT)
-            val c=Canvas(b);val scale=min(bw/480f,bh/410f);c.scale(scale,scale)
-            val W=bw/scale;val H=bh/scale
+            val c=Canvas(b);c.scale(scale,scale)
+            val W=bw/scale;val H=fullH/scale
             fun rect(x:Float,y:Float,r:Float,bot:Float,col:Int,radius:Float){paint.color=col;paint.style=Paint.Style.FILL;c.drawRoundRect(x,y,r,bot,radius,radius,paint)}
-            fun text(s:String,x:Float,y:Float,size:Float,col:Int=Color.WHITE){paint.style=Paint.Style.FILL;paint.color=col;paint.textSize=size;paint.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL);paint.textAlign=Paint.Align.CENTER;c.drawText(s,x,y,paint)}
+            fun text(s:String,x:Float,y:Float,size:Float,col:Int=Color.WHITE){paint.style=Paint.Style.FILL;paint.color=col;paint.textSize=size;paint.typeface=font;paint.textAlign=Paint.Align.CENTER;c.drawText(s,x,y,paint)}
             val dark=0xd9172536.toInt();val green=0xff65e1ca.toInt();val fire=0xffffad42.toInt()
             rect(W*.12f,14f,W*.88f,100f,dark,18f)
             text("LEVEL ${f.level}",W*.24f,42f,17f);text("${f.score}",W*.50f,48f,30f);text("NEXT ${f.level+1}",W*.76f,42f,17f)
@@ -68,7 +76,7 @@ class StackHud:AutoCloseable{
             }
             if(new)GLUtils.texImage2D(G.GL_TEXTURE_2D,0,b,0)else GLUtils.texSubImage2D(G.GL_TEXTURE_2D,0,0,0,b)
         }
-        G.glUseProgram(program);G.glBindVertexArray(vao);G.glUniform1i(G.glGetUniformLocation(program,"image"),0)
+        G.glUseProgram(program);G.glBindVertexArray(vao);G.glUniform1i(image,0);val fraction=bh.toFloat()/fullH;G.glUniform2f(region,1f-fraction,fraction)
         G.glEnable(G.GL_BLEND);G.glBlendFunc(G.GL_ONE,G.GL_ONE_MINUS_SRC_ALPHA);G.glDrawArrays(G.GL_TRIANGLE_STRIP,0,4);G.glDisable(G.GL_BLEND);G.glBindVertexArray(0)
     }
     override fun close(){if(texture!=0)G.glDeleteTextures(1,intArrayOf(texture),0);if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0);if(program!=0)G.glDeleteProgram(program);texture=0;vao=0;program=0;bitmap?.recycle();bitmap=null}

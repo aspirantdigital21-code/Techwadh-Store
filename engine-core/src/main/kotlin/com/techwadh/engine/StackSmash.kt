@@ -14,7 +14,7 @@ object StackDesign {
     const val POWER_TIME=2.5
     const val CHARGE=18
     val lengths=listOf(60,100,160,240,360)
-    val names=listOf("Aurora · aligned bands","Prism · spiral gates","Pulse · alternating rotation","Vortex · counter-rotating layers","Gauntlet · narrow windows")
+    val names=StackShape.names
     fun count(parameter:Int,level:Int)=min(480,lengths[parameter]+(level-1).coerceIn(0,20)*4)
     fun rotation(v:Int,index:Int,theta:Double):Double {
         val offset=when(v){0->floor(index/9.0)*.81;1->index*.095;2->floor(index/7.0)*1.15;3->floor(index/5.0)*.53;else->floor(index/4.0)*.91}
@@ -43,9 +43,9 @@ object StackDesign {
 data class StackFrame(val variant:Int,val parameter:Int,val level:Int,val total:Int,val cleared:Int,
     val score:Int,val angle:Double,val depth:Double,val camera:Double,val velocity:Double,
     val charge:Double,val power:Double,val status:Int,val automatic:Boolean,val smashing:Boolean,
-    val time:Double,val bounceAge:Double,val debris:FloatArray,val events:LongArray,val waveDepth:Double=depth){
+    val time:Double,val bounceAge:Double,val debris:FloatArray,val events:LongArray,val waveDepth:Double=depth,val rigid:FloatArray=FloatArray(0)){
     init {require(variant in 0..4&&parameter in 0..4&&level>=1&&total in 1..480&&cleared in 0..total)
-        require(status in 0..2&&debris.size%7==0&&debris.size<=StackDesign.MAX_DEBRIS*7&&events.size==6)}
+        require(status in 0..2&&debris.size%7==0&&debris.size<=StackDesign.MAX_DEBRIS*7&&events.size==6);require(rigid.isEmpty()||rigid.size==debris.size/7*10)}
     val label get()= "Level "+level+" · "+score+" pts · "+cleared+"/"+total+(if(status==1)" · Retry" else if(status==2)" · Complete" else if(power>0)" · FIRE" else "")
 }
 class StackSmash:Scene<StackFrame>{
@@ -73,7 +73,7 @@ class StackSmash:Scene<StackFrame>{
     private var finishTime=0.0
     private var random=kotlin.random.Random(0)
     private val events=LongArray(6) // bounce, smash, activate, warning, fail, complete
-    private val pieces=ArrayList<StackDebris.Piece>(StackDesign.MAX_DEBRIS)
+    private val pieces=ArrayList<StackRigid.Piece>(StackDesign.MAX_DEBRIS)
     override fun reset(seed:Long){level=1;score=0;events.fill(0);random=kotlin.random.Random(seed);startLevel()}
     private fun startLevel(){
         total=StackDesign.count(parameter,level);cleared=0;angle=0.0;depth=-StackDesign.RADIUS-.22;camera=0.0
@@ -92,9 +92,8 @@ class StackSmash:Scene<StackFrame>{
             if(pieces.size>=StackDesign.MAX_DEBRIS)pieces.removeAt(0)
             val a=rot+(s+.5)*2*PI/StackDesign.SEGMENTS
             val kick=2.0+random.nextDouble()*3.3
-            pieces.add(StackDebris.Piece(cos(a)*1.12,idx*StackDesign.SPACE+.10,sin(a)*1.12,
-                cos(a)*kick,-2.2-random.nextDouble()*4,sin(a)*kick,a,0.0,(random.nextDouble()-.5)*11,fraction,
-                StackDesign.hazard(variant,idx,level,s)))
+            pieces.add(StackRigid.create(variant,s,a,idx*StackDesign.SPACE+.10,kick,2.2+random.nextDouble()*4,
+                (random.nextDouble()-.5)*11,fraction,StackDesign.hazard(variant,idx,level,s)))
         }
         cleared++;score+=if(power>0)2 else 1;events[1]++;lastBreak=time
         if(power<=0){
@@ -108,7 +107,7 @@ class StackSmash:Scene<StackFrame>{
     }
     private fun advance(dt:Double){
         time+=dt;bounceAge+=dt
-        StackDebris.advance(pieces,dt,cleared*StackDesign.SPACE)
+        StackRigid.advance(pieces,dt,cleared*StackDesign.SPACE)
         if(status!=0){
             finishTime+=dt
             if(automatic&&finishTime>1.8){if(status==2)level++ else score=0;startLevel()}
@@ -141,8 +140,14 @@ class StackSmash:Scene<StackFrame>{
     }
     override fun snapshot():StackFrame{
         val data=FloatArray(pieces.size*7)
-        for((i,p) in pieces.withIndex()){val k=i*7;data[k]=p.x.toFloat();data[k+1]=p.y.toFloat();data[k+2]=p.z.toFloat();data[k+3]=p.yaw.toFloat();data[k+4]=p.tilt.toFloat();data[k+5]=p.color;data[k+6]=if(p.hazard)1f else 0f}
-        return StackFrame(variant,parameter,level,total,cleared,score,angle,depth,camera,velocity,charge,power,status,automatic,smashing,time,bounceAge,data,events.copyOf(),waveDepth)
+        val rigid=FloatArray(pieces.size*10)
+        for((i,p) in pieces.withIndex()){
+            val k=i*7;data[k]=p.p.x.toFloat();data[k+1]=(-p.p.y).toFloat();data[k+2]=p.p.z.toFloat()
+            data[k+5]=p.color;data[k+6]=if(p.hazard)1f else 0f
+            var j=i*10;rigid[j++]=p.sector.toFloat()
+            for(a in listOf(p.x,p.y,p.z)){rigid[j++]=a.x.toFloat();rigid[j++]=a.y.toFloat();rigid[j++]=a.z.toFloat()}
+        }
+        return StackFrame(variant,parameter,level,total,cleared,score,angle,depth,camera,velocity,charge,power,status,automatic,smashing,time,bounceAge,data,events.copyOf(),waveDepth,rigid)
     }
     override fun close(){pieces.clear()}
 }

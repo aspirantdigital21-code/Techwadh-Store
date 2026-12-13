@@ -451,7 +451,29 @@ for mode in range(5):
     assert max(pix[:3])>20,(mode,list(pix))
     revised.append(bytes(pix))
 assert len(set(revised))>=3
-assert revised[2]!=dpixels[2],("Expected changed floor opacity",list(revised[2]))
+# The default EGL pbuffer does not require destination alpha bits. With
+# blending disabled, both floor revisions have identical RGB and readback
+# alpha may be 255 for both. Exercise the same source-alpha blend as the
+# Android painter and verify the actual RGB contribution on black.
+assert revised[2][:3] == dpixels[2][:3], ("Unexpected floor RGB change", revised[2], dpixels[2])
+bind(G,"glEnable",None,U)(0x0BE2)  # GL_BLEND
+bind(G,"glBlendFunc",None,U,U)(0x0302,0x0303)  # SRC_ALPHA, ONE_MINUS_SRC_ALPHA
+bind(G,"glUniform1i",None,I,I)(loc(domino,b"uPass"),2)
+floor_pixels=[]
+for revision,opacity in ((1,.79),(2,.92)):
+    bind(G,"glUniform1i",None,I,I)(loc(domino,b"uRevision"),revision)
+    bind(G,"glClearColor",None,F,F,F,F)(0,0,0,1)
+    bind(G,"glClear",None,U)(0x4000)
+    bind(G,"glDrawArrays",None,U,I,I)(4,0,3)
+    pix=(C.c_ubyte*4)()
+    bind(G,"glReadPixels",None,I,I,I,I,U,U,P)(8,8,1,1,0x1908,0x1401,pix)
+    assert bind(G,"glGetError",U)()==0
+    expected=[round(c*opacity) for c in dpixels[2][:3]]
+    assert all(abs(got-want)<=2 for got,want in zip(pix[:3],expected)), ("Incorrect floor blend",revision,list(pix),expected)
+    floor_pixels.append(tuple(pix[:3]))
+assert floor_pixels[1][0]>floor_pixels[0][0]+15, ("Expected increased floor opacity",floor_pixels)
+bind(G,"glDisable",None,U)(0x0BE2)
+print("PASS: legacy/revised floor source-alpha compositing",floor_pixels)
 print("PASS: revised domino lighting, mirror, floor, shadow and color bleed branches")
 bind(E,"eglMakeCurrent",U,P,P,P,P)(display,None,None,None)
 bind(E,"eglDestroyContext",U,P,P)(display,ctx)

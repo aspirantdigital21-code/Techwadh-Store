@@ -50,9 +50,10 @@ class HelixRailway:Scene<RailFrame>{
         val route=RailDesign.decode(variant).route
         val gravity=if(route==0)9.81*p.slope/p.arcPerRadian else -9.81*RailRoutes.bogie(route,distance).forward.y
         val drag=0.12+0.018*velocity*velocity
-        val traction=(p.cruise-velocity)*1.45
+        val cruise=when(RailDesign.decode(variant).world){2->10.0;3->8.5;5->4.8;else->p.cruise}
+        val traction=(cruise-velocity)*1.45
         val acceleration=(gravity-drag+traction).coerceIn(-3.0,2.4)
-        val next=(velocity+acceleration*dtSeconds).coerceIn(0.0,p.cruise*1.12)
+        val next=(velocity+acceleration*dtSeconds).coerceIn(0.0,cruise*1.12)
         distance+=(velocity+next)*0.5*dtSeconds
         velocity=next
     }
@@ -117,7 +118,10 @@ class HelixRailway:Scene<RailFrame>{
                     1->RailCamera(mid+RailVec(p.radius*2.1*width,p.radius*2.8*width,p.radius*2.1*width),mid)
                     2->RailCamera(head+q.up*1.90+q.forward*(f.bodyLength*.57),point(p,s+12)+q.up*1.5)
                     3->RailCamera(c.center+c.right*2.2+c.up*.64-c.forward*1.2,c.center+c.up*.30+c.forward*.4)
-                    else->RailCamera(c.center+c.right*.62+c.up*1.36,c.center+c.right*20.0+c.forward*8.0+c.up*1.4)
+                    4->RailCamera(c.center+c.right*.62+c.up*1.36,c.center+c.right*20.0+c.forward*8.0+c.up*1.4)
+                    5->RailCamera(head+q.forward*9.0+q.right*6.0+q.up*3.0,head-q.forward*3.0)
+                    6->RailCamera(head+q.right*7.0+q.up*2.7,head+q.forward*8.0)
+                    else->RailCamera(head+q.right*(9*cos(f.distance*.025))+q.forward*(9*sin(f.distance*.025))+q.up*5.0,head)
                 }
             }
             return when(p.camera){

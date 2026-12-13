@@ -26,6 +26,7 @@ import com.techwadh.engine.GestureZone
 import com.techwadh.engine.GesturePolicy
 import com.techwadh.engine.ShapeDesign
 import com.techwadh.engine.RailDesign
+import com.techwadh.engine.RailWorlds
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -164,12 +165,15 @@ class MainActivity : Activity() {
     private var railRoute=1
     private var railCamera=0
     private var railEngine=0
-    private fun selectedVariant()=when(sceneId){"cube-continuum"->shapeDesign.encode();"helix-railway"->RailDesign(variant,railLength,railStock,railRoute,railCamera,railEngine).encode();else->variant}
+    private var railWorld=0
+    private var worldRow:View?=null
+    private fun selectedVariant()=when(sceneId){"cube-continuum"->shapeDesign.encode();"helix-railway"->RailDesign(variant,railLength,railStock,railRoute,railCamera,railEngine,railWorld).encode();else->variant}
     private fun loadDesign(){
         val prefs=getSharedPreferences("studio",MODE_PRIVATE)
         variant=prefs.getInt("variant-"+sceneId,0).coerceIn(0,variants().lastIndex)
         railLength=prefs.getInt("rail-body-length",1).coerceIn(0,2);railStock=prefs.getInt("rail-stock",0).coerceIn(0,2)
         railRoute=prefs.getInt("rail-route-v3",1).coerceIn(RailDesign.routes.indices);railCamera=prefs.getInt("rail-camera-v3",0).coerceIn(RailDesign.cameras.indices);railEngine=prefs.getInt("rail-engine-v3",0).coerceIn(RailDesign.engines.indices)
+        railWorld=prefs.getInt("rail-world-v4",0).coerceIn(0,6)
         if(sceneId=="cube-continuum"){
             shapeDesign=runCatching{ShapeDesign.decode(prefs.getInt("shape-design-v1",variant))}.getOrDefault(ShapeDesign(variant))
             variant=shapeDesign.preset
@@ -179,9 +183,10 @@ class MainActivity : Activity() {
     private fun refreshDesign(){
         designSummary?.text=if(sceneId=="cube-continuum"&&variant!=5)
             variants()[variant]+" · "+ShapeDesign.materials[shapeDesign.material]+" · "+ShapeDesign.patterns[shapeDesign.pattern]+" · "+ShapeDesign.modes[shapeDesign.mode]
-            else if(sceneId=="helix-railway")RailDesign.routes[railRoute]+" · "+RailDesign.cameras[railCamera]+" · "+RailDesign.engines[railEngine]+" · "+RailDesign.lengths[railLength]+" · "+RailDesign.stocks[railStock] else "Design · "+variants()[variant]
+            else if(sceneId=="helix-railway")(RailWorlds.get(railWorld)?.name?.plus(" · ")?:"")+RailDesign.routes[railRoute]+" · "+RailDesign.cameras[railCamera]+" · "+RailDesign.engines[railEngine]+" · "+RailDesign.lengths[railLength]+" · "+RailDesign.stocks[railStock] else "Design · "+variants()[variant]
         shapeStudioRow?.visibility=if(sceneId=="cube-continuum")View.VISIBLE else View.GONE
         railStudioRow?.visibility=if(sceneId=="helix-railway")View.VISIBLE else View.GONE
+        worldRow?.visibility=if(sceneId=="helix-railway")View.VISIBLE else View.GONE
     }
     private fun setDesign(index:Int){
         if(ExportJobs.status.active||preparingExport)return
@@ -192,6 +197,18 @@ class MainActivity : Activity() {
             variant=index
             getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("variant-"+sceneId,index).apply()
             refreshDesign();val encoded=selectedVariant();send{it.setVariant(encoded)}
+        }
+    }
+    private fun chooseRailWorld(){
+        if(sceneId!="helix-railway"||ExportJobs.status.active||preparingExport)return
+        choose("Cinematic Railway Worlds",RailWorlds.all.map{it.name},railWorld-1){index->
+            val w=RailWorlds.all[index];val d=w.design
+            railWorld=d.world;variant=d.environment;railLength=d.length;railStock=d.stock
+            railRoute=d.route;railCamera=d.camera;railEngine=d.engine
+            getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("rail-world-v4",railWorld).putInt("variant-"+sceneId,variant).putInt("rail-body-length",railLength).putInt("rail-stock",railStock).putInt("rail-route-v3",railRoute).putInt("rail-camera-v3",railCamera).putInt("rail-engine-v3",railEngine).apply()
+            applyLook(look.copy(first=w.color,second=w.accent,style=0))
+            parameterBar?.progress=w.wagonIndex;parameterText?.text=capLabel(w.wagonIndex)
+            refreshDesign();val encoded=selectedVariant();send{it.setVariant(encoded);it.setDepth(w.wagonIndex);it.setPlaying(true)}
         }
     }
     private fun railSettings(){
@@ -208,8 +225,9 @@ class MainActivity : Activity() {
         val stock=selector("Rolling stock",RailDesign.stocks,railStock)
         android.app.AlertDialog.Builder(this).setTitle("Railway Studio").setView(ScrollView(this).apply{addView(form)}).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->
             railLength=length.selectedItemPosition;railStock=stock.selectedItemPosition
+            if(railRoute!=route.selectedItemPosition||railEngine!=engine.selectedItemPosition||railStock!=stock.selectedItemPosition)railWorld=0
             railRoute=route.selectedItemPosition;railCamera=camera.selectedItemPosition;railEngine=engine.selectedItemPosition
-            getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("rail-body-length",railLength).putInt("rail-stock",railStock).putInt("rail-route-v3",railRoute).putInt("rail-camera-v3",railCamera).putInt("rail-engine-v3",railEngine).apply()
+            getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("rail-body-length",railLength).putInt("rail-stock",railStock).putInt("rail-route-v3",railRoute).putInt("rail-camera-v3",railCamera).putInt("rail-engine-v3",railEngine).putInt("rail-world-v4",railWorld).apply()
             refreshDesign();val encoded=selectedVariant();send{it.setVariant(encoded)}
         }.show()
     }
@@ -453,7 +471,7 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(sceneNames[sceneIndex()],21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B19",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B24",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(sceneCategories[sceneIndex()],10f,accent,true);info.addView(category);root.addView(info)
@@ -552,6 +570,8 @@ class MainActivity : Activity() {
         action(variantRow,"Choose design"){choose("Concept designs",variants(),variant){i->setDesign(i)}}
         val studioRow=row();shapeStudioRow=studioRow
         action(studioRow,"Shape Studio · Customize"){shapeStudio()}
+        val worlds=row();worldRow=worlds
+        action(worlds,"Cinematic Worlds · 6 journeys"){chooseRailWorld()}
         val railwayRow=row();railStudioRow=railwayRow
         action(railwayRow,"Railway Studio · Route / Camera / Train"){railSettings()}
         refreshDesign()

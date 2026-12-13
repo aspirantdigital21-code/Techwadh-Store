@@ -5,6 +5,12 @@ import kotlin.math.*
 /** Original synthesis shared by live WAV playback and deterministic offline mix. */
 object ConceptAudio {
     fun rate(index:Int,impact:Boolean)=if(impact)0.85f+index.coerceIn(1,4)*0.08f else 0.8f+index.coerceIn(0,4)*0.13f
+    fun marble(t:Double):Int{
+        if(t<0||t>=.1)return 0
+        val a=min(1.0,t/.0015)*exp(-t*47)
+        val c=(sin(2*PI*1180*t)*.48+sin(2*PI*2137*t)*.24+sin(2*PI*3420*t)*.11+sin(2*PI*510*t)*.17)*a
+        return (c*24500).toInt().coerceIn(-32767,32767)
+    }
     fun duration(impact:Boolean)=if(impact)0.1 else 0.2
     fun sample(t:Double,impact:Boolean):Int {
         if(t<0||t>=duration(impact))return 0
@@ -17,7 +23,7 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
     init{require(seconds in 1..3600&&gain in 0f..1f)}
     val sampleRate=48000
     val totalSamples=seconds*sampleRate
-    private data class Cue(val start:Int,val index:Int,val impact:Boolean,val gain:Float)
+    private data class Cue(val start:Int,val index:Int,val impact:Boolean,val gain:Float,val marble:Boolean=false)
     private val cues=ArrayList<Cue>()
     private data class RailCue(val start:Int,val phase:Double,val rate:Double,val gain:Double)
     private val railway=ArrayList<RailCue>()
@@ -40,7 +46,7 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
         when(frame){
             is SquareFrame->{if(lastDepth>=0&&frame.depth!=lastDepth)event(ns,frame.depth,false,frameGain);lastDepth=frame.depth}
             is ParticleFrame->{if(lastHits>=0&&frame.hits>lastHits)event(ns,(frame.hits-lastHits).coerceAtMost(4).toInt(),true,frameGain);lastHits=frame.hits}
-            is FountainFrame->{if(lastHits>=0&&frame.impacts>lastHits)event(ns,frame.heightIndex.coerceIn(1,4),true,frameGain);lastHits=frame.impacts}
+            is FountainFrame->{if(lastHits>=0&&frame.impacts>lastHits)event(ns,frame.heightIndex.coerceIn(1,4),true,frameGain,frame.mechanical);lastHits=frame.impacts}
             is RailFrame->{
                 if(!frame.upgraded){if(lastHits>=0&&frame.joints>lastHits)event(ns,2,true,frameGain)}
                 else{
@@ -56,11 +62,11 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
             is CubeFrame->{if(lastFits>=0&&frame.fits>lastFits)event(ns,1,false,frameGain)else if(lastRolls>=0&&frame.rolls>lastRolls)event(ns,1,true,frameGain);lastRolls=frame.rolls;lastFits=frame.fits}
         }
     }
-    fun event(ns:Long,index:Int,impact:Boolean,eventGain:Float=gain){
+    fun event(ns:Long,index:Int,impact:Boolean,eventGain:Float=gain,marble:Boolean=false){
         require(ns>=0&&eventGain in 0f..1f)
-        if(ns-lastNs<85_000_000L||ns>=totalSamples.toLong()*1_000_000_000L/sampleRate)return
+        if(ns-lastNs<(if(marble)38_000_000L else 85_000_000L)||ns>=totalSamples.toLong()*1_000_000_000L/sampleRate)return
         lastNs=ns;events++
-        if(eventGain>0f)cues.add(Cue((ns*sampleRate/1_000_000_000L).toInt(),index,impact,eventGain))
+        if(eventGain>0f)cues.add(Cue((ns*sampleRate/1_000_000_000L).toInt(),index,impact,eventGain,marble))
     }
     /** Generates only the requested PCM block. Event list grows at <=12 cues/sec. */
     fun block(offset:Int,count:Int):ShortArray{
@@ -73,7 +79,7 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
             val rate=ConceptAudio.rate(e.index,e.impact).toDouble()
             val end=e.start+ceil(ConceptAudio.duration(e.impact)*sampleRate/rate).toInt()
             for(i in maxOf(offset,e.start) until minOf(offset+count,end)){
-                mix[i-offset]+=(ConceptAudio.sample((i-e.start).toDouble()*rate/sampleRate,e.impact)*e.gain).toInt()
+                mix[i-offset]+=((if(e.marble)ConceptAudio.marble((i-e.start).toDouble()*rate/sampleRate)else ConceptAudio.sample((i-e.start).toDouble()*rate/sampleRate,e.impact))*e.gain).toInt()
             }
         }
         if(railway.isNotEmpty()){

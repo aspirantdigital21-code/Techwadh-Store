@@ -82,7 +82,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
             val title=when(frame){
                 is SquareFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" tiles  ·  Level "+frame.depth
                 is ParticleFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" / "+frame.limit+" particles  ·  "+frame.hits+" hits"
-                is FountainFrame->java.lang.String.format(java.util.Locale.US,"%.1f m drop · %d marbles · %d hits",frame.height,frame.count,frame.impacts)
+                is FountainFrame->java.lang.String.format(java.util.Locale.US,"%.1f m drop · %d marbles · %d launches",frame.height,frame.count,if(frame.mechanical)frame.launches else frame.impacts)
                 is RailFrame->java.lang.String.format(java.util.Locale.US,"%d wagons · %.1f km/h · %d turns",frame.wagons,frame.velocity*3.6,frame.turns)
                 is CubeFrame->{
                     val mode=if(frame.trackD==com.techwadh.engine.ShapeNesting.MOTION_V2)com.techwadh.engine.ShapeDesign.decode(frame.variant).mode else 0

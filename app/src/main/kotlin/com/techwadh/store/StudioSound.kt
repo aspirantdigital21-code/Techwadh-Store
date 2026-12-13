@@ -21,7 +21,7 @@ class StudioSound(context:Context) {
     private val attrs=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
     private val pool=SoundPool.Builder().setMaxStreams(1).setAudioAttributes(attrs).build()
     private val loaded=HashSet<Int>()
-    private val ids=IntArray(2)
+    private val ids=IntArray(3)
     private var focus=false
     private var requested=false
     private var last=0L
@@ -41,9 +41,9 @@ class StudioSound(context:Context) {
         },handler).build()
     init{
         pool.setOnLoadCompleteListener{_,id,status->if(status==0)loaded.add(id)}
-        for(i in 0..1){
-            val f=File(context.cacheDir,"original-sfx-v2-"+i+".wav")
-            if(!f.exists())f.writeBytes(wav(i==1))
+        for(i in 0..2){
+            val f=File(context.cacheDir,"original-sfx-v3-"+i+".wav")
+            if(!f.exists())f.writeBytes(wav(i!=0,i==2))
             ids[i]=pool.load(f.absolutePath,1)
         }
         val f=File(context.cacheDir,"railway-original-v1.wav")
@@ -81,23 +81,23 @@ class StudioSound(context:Context) {
             if(!requested){focus=audio.requestAudioFocus(request)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;requested=focus}
         }else{if(requested)audio.abandonAudioFocusRequest(request);requested=false;focus=false;stopRail();pool.autoPause()}
     }
-    fun event(index:Int,impact:Boolean){
+    fun event(index:Int,impact:Boolean,marble:Boolean=false){
         if(!enabled||!active)return
         handler.post{
             val now=SystemClock.elapsedRealtime()
-            if(!enabled||!active||!focus||now-last<85)return@post
-            val id=ids[if(impact)1 else 0]
+            if(!enabled||!active||!focus||now-last<(if(marble)38 else 85))return@post
+            val id=ids[if(marble)2 else if(impact)1 else 0]
             if(id in loaded){last=now;val rate=ConceptAudio.rate(index,impact)
                 val gain=volume.coerceIn(0f,1f);if(gain>0f)pool.play(id,gain,gain,1,0,rate)}
         }
     }
-    private fun wav(impact:Boolean):ByteArray{
+    private fun wav(impact:Boolean,marble:Boolean=false):ByteArray{
         val hz=22050;val n=if(impact)2205 else 4410
         val b=ByteBuffer.allocate(44+n*2).order(ByteOrder.LITTLE_ENDIAN)
         fun tag(s:String){b.put(s.toByteArray(Charsets.US_ASCII))}
         tag("RIFF");b.putInt(36+n*2);tag("WAVE");tag("fmt ");b.putInt(16);b.putShort(1);b.putShort(1);b.putInt(hz);b.putInt(hz*2);b.putShort(2);b.putShort(16);tag("data");b.putInt(n*2)
         for(i in 0 until n){
-            b.putShort(ConceptAudio.sample(i.toDouble()/hz,impact).toShort())
+            b.putShort((if(marble)ConceptAudio.marble(i.toDouble()/hz)else ConceptAudio.sample(i.toDouble()/hz,impact)).toShort())
         }
         return b.array()
     }

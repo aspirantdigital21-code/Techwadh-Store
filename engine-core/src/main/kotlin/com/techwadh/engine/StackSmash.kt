@@ -13,8 +13,11 @@ object StackDesign {
     const val MAX_DEBRIS=216
     const val POWER_TIME=2.5
     const val CHARGE=18 // stable meter scale for existing recorded frames
-    const val CHARGE_PER_BREAK=.8
-    const val REBOUND_SPEED=5.0
+    const val CHARGE_PER_BREAK=.5
+    const val REBOUND_SPEED=6.0
+    const val AUTO_BURST=12
+    const val CHARGE_GRACE=1.2
+    const val CHARGE_DECAY=1.25
     val lengths=listOf(60,100,160,240,360)
     val names=StackShape.names
     fun count(parameter:Int,level:Int)=min(480,lengths[parameter]+(level-1).coerceIn(0,20)*4)
@@ -69,6 +72,8 @@ class StackSmash:Scene<StackFrame>{
     private var held=false
     private var automatic=false
     private var smashing=false
+    private var reboundFlight=false
+    private var normalStreak=0
     private var time=0.0
     private var bounceAge=9.0
     private var lastBreak=-10.0
@@ -80,10 +85,10 @@ class StackSmash:Scene<StackFrame>{
     private fun startLevel(){
         total=StackDesign.count(parameter,level);cleared=0;angle=0.0;depth=-StackDesign.RADIUS-.22;camera=0.0
         velocity=0.0;charge=0.0;power=0.0;status=0;held=false;smashing=false;time=0.0;lastBreak=-10.0
-        bounceAge=9.0;finishTime=0.0;waveDepth=depth;pieces.clear()
+        bounceAge=9.0;finishTime=0.0;waveDepth=depth;reboundFlight=false;normalStreak=0;pieces.clear()
     }
     val isAutomatic get()=automatic
-    fun auto(value:Boolean){automatic=value;held=false}
+    fun auto(value:Boolean){automatic=value;held=false;normalStreak=0}
     fun input(down:Boolean){
         if(down&&!held&&!automatic&&status!=0){if(status==2){level++}else score=0;startLevel();return}
         held=down
@@ -100,8 +105,9 @@ class StackSmash:Scene<StackFrame>{
         }
         cleared++;score+=if(power>0)2 else 1;events[1]++;lastBreak=time
         if(power<=0){
+            normalStreak++
             charge+=StackDesign.CHARGE_PER_BREAK
-            if(charge>=StackDesign.CHARGE){charge=0.0;power=StackDesign.POWER_TIME;waveDepth=depth;events[2]++}
+            if(charge>=StackDesign.CHARGE){charge=0.0;power=StackDesign.POWER_TIME;waveDepth=depth;normalStreak=0;events[2]++}
         }
     }
     override fun step(tick:Long,dtSeconds:Double){
@@ -118,25 +124,31 @@ class StackSmash:Scene<StackFrame>{
         }
         val old=power;power=(power-dt).coerceAtLeast(0.0)
         if(old>.40&&power<=.40&&power>0)events[3]++
-        if(power<=0&&time-lastBreak>.65)charge=(charge-dt*7).coerceAtLeast(0.0)
+        if(power<=0&&time-lastBreak>StackDesign.CHARGE_GRACE)charge=(charge-dt*StackDesign.CHARGE_DECAY).coerceAtLeast(0.0)
         angle=(angle+StackDesign.omega(variant,time,level)*dt)%(2*PI)
         val contact=cleared*StackDesign.SPACE-StackDesign.RADIUS
         // Auto uses the same collision rules, releases before a hazardous landing.
         val safe=cleared==total||!StackDesign.unsafe(variant,cleared,level,angle)
-        smashing=power>0||if(automatic)safe else held
-        if(smashing)velocity=max(velocity+35*dt,if(power>0)14.0 else 6.5)
+        // Auto commits to the full ballistic rebound: a safe sector appearing
+        // mid-flight cannot cut off the visible arc. After a short smash streak,
+        // deliberately release for a bounce even when the next sector is safe.
+        val requestSmash=power>0||if(automatic)safe&&normalStreak<StackDesign.AUTO_BURST else held
+        val preserveArc=reboundFlight&&(automatic||!held)&&power<=0
+        smashing=requestSmash&&!preserveArc
+        if(smashing){reboundFlight=false;velocity=max(velocity+35*dt,if(power>0)14.0 else 6.5)}
         else {
-            if(velocity>4.2)velocity=4.2
+            if(!preserveArc&&velocity>4.2)velocity=4.2
             velocity+=18*dt
         }
         val next=depth+velocity*dt
         if(velocity>0&&next>=contact){
             depth=contact
+            reboundFlight=false
             if(cleared==total){status=2;velocity=0.0;power=0.0;events[5]++;smashing=false}
-            else if(smashing){
-                if(power>0||safe){breakLayer();depth=min(next,cleared*StackDesign.SPACE-StackDesign.RADIUS-.0001);velocity=if(power>0)14.0 else 6.5}
+            else if(requestSmash){
+                if(power>0||safe){breakLayer();smashing=true;depth=min(next,cleared*StackDesign.SPACE-StackDesign.RADIUS-.0001);velocity=if(power>0)14.0 else 6.5}
                 else {status=1;velocity=0.0;events[4]++;smashing=false}
-            }else{velocity=-StackDesign.REBOUND_SPEED;bounceAge=0.0;events[0]++}
+            }else{velocity=-StackDesign.REBOUND_SPEED;bounceAge=0.0;reboundFlight=true;normalStreak=0;smashing=false;events[0]++}
         }else depth=next
         val target=cleared*StackDesign.SPACE
         camera+=(target-camera)*(1-exp(-dt*13))

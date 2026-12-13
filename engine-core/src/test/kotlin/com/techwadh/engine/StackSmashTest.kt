@@ -50,18 +50,33 @@ class StackSmashTest{
             val f=manual.snapshot()
             if(f.events[0]>0){bounced=true;height=maxOf(height,contact-f.depth)}
         }
-        assertTrue(bounced);assertTrue("height $height",height in .64.. .72)
+        assertTrue(bounced);assertTrue("height $height",height in .96..1.01)
         assertEquals(0,manual.snapshot().cleared)
-        val auto=StackSmash();auto.parameter=4;auto.reset(0);auto.auto(true)
-        var fired=false
-        for(i in 0 until 600){
-            auto.step(i.toLong(),1.0/120)
-            val f=auto.snapshot()
-            if(f.events[2]>0){assertEquals(23,f.cleared);fired=true;break}
-            assertTrue(f.charge<StackDesign.CHARGE)
-            if(f.cleared==18)assertEquals(14.4,f.charge,1e-7)
+        // Test the actual automatic behavior, not just the charge constant:
+        // each profile must show a full rebound before fire and not fire early.
+        for(v in 0..4){
+            val auto=StackSmash();auto.variant=v;auto.parameter=2;auto.reset(0);auto.auto(true)
+            var fired=false;var apex=0.0;var previousBounces=0L;var bounceLayer=-1
+            var breaksAtFire=0
+            for(i in 0 until 120*25){
+                auto.step(i.toLong(),1.0/120)
+                val f=auto.snapshot()
+                if(f.events[0]>previousBounces){previousBounces=f.events[0];bounceLayer=f.cleared}
+                if(bounceLayer==f.cleared&&f.events[0]>0){
+                    apex=maxOf(apex,f.cleared*StackDesign.SPACE-StackDesign.RADIUS-f.depth)
+                    if(f.velocity<0)assertFalse(f.smashing)
+                }
+                if(f.events[2]>0){
+                    assertTrue("early fire v$v at ${f.time}",f.time>=3.0)
+                    assertTrue(f.cleared>=36);breaksAtFire=f.cleared;fired=true;break
+                }
+                assertTrue(f.charge<StackDesign.CHARGE)
+                if(f.cleared==12)assertEquals(6.0,f.charge,1e-7)
+            }
+            assertTrue("no fire variant $v",fired)
+            assertTrue("auto apex v$v $apex",apex in .96..1.01)
+            println("Stack v$v: first fire after $breaksAtFire layers, apex $apex")
         }
-        assertTrue(fired)
     }
     @Test fun offlineAuto(){
         val s=StudioSession("stack-smash");s.configureExport(0,0,1.0);s.advanceOffline(120*20)

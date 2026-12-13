@@ -29,6 +29,18 @@ class StackSmashTest{
         repeat(120){i->val f=s.snapshot();val ns=i*1_000_000_000L/30;audio.observe(f,ns);mute.observe(f,ns);repeat(4){s.step(0,1.0/120)}}
         assertTrue(audio.events>0);assertTrue(audio.pcm().any{it!=0.toShort()});assertTrue(mute.pcm().all{it==0.toShort()})
     }
+    @Test fun denseFireBurstRetainsFragments(){
+        val s=StackSmash();s.parameter=4;s.reset(21);s.auto(true)
+        var peak=0;var fire=false
+        val start=System.nanoTime()
+        repeat(120*18){i->
+            s.step(i.toLong(),1.0/120)
+            if(i%4==0){val f=s.snapshot();peak=maxOf(peak,f.debris.size/7);fire=fire||f.power>0
+                assertTrue(f.rigid.all{it.isFinite()});assertTrue(f.debris.all{it.isFinite()})}
+        }
+        assertTrue(fire);assertTrue("peak $peak",peak>=180);assertTrue(peak<=StackDesign.MAX_DEBRIS)
+        println("Stack burst: peak $peak pieces, 2160 steps in "+(System.nanoTime()-start)/1e6+" ms on test host")
+    }
     @Test fun offlineAuto(){
         val s=StudioSession("stack-smash");s.configureExport(0,0,1.0);s.advanceOffline(120*20)
         val f=s.snapshot() as StackFrame;assertTrue(f.automatic);assertTrue(f.events[5]>0);s.close()

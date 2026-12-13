@@ -45,7 +45,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
     fun reset(){StudioRuntime.reset();last=0}
     fun select(id:String){StudioRuntime.select(id);reportedDepth=-1;resumeClock()}
     fun closeScene()=Unit
-    fun resumeClock(){last=0;sampleStart=0;sampleFrames=0;sampleWorst=0.0}
+    fun resumeClock(){last=0;sampleStart=0;sampleFrames=0;sampleWorst=0.0;simMs=0.0;submitMs=0.0;captureMs=0.0;stageSamples=0}
     override fun onSurfaceCreated(gl:GL10?,config:EGLConfig?){
         last=0;lastReport=0;failure="";sampleStart=0;sampleFrames=0;sampleWorst=0.0;stats="";reportedDepth=-1
         gpu=(G.glGetString(G.GL_RENDERER)?:"Unknown GPU")+" | "+(G.glGetString(G.GL_VERSION)?:"")

@@ -335,6 +335,7 @@ class MainActivity : Activity() {
             GestureAction.BACKDROP->applyLook(look.copy(backdrop=GesturePolicy.cycle(look.backdrop,direction,if(sceneId=="stack-smash")StackScenery.names.size else StudioLook.backdrops.size)))
             GestureAction.DESIGN->{if(ExportJobs.status.active||preparingExport)return false;setDesign(GesturePolicy.cycle(variant,direction,variants().size))}
             GestureAction.SHAPE->{
+                if(sceneId=="stack-smash"){if(ExportJobs.status.active||preparingExport)return false;setDesign(GesturePolicy.cycle(variant,direction,variants().size));return true}
                 if(sceneId!="cube-continuum"||ExportJobs.status.active||preparingExport)return false
                 val current=if(variant==5)ShapeDesign() else shapeDesign
                 val index=ShapeDesign.shapePresets.indexOf(current.preset).coerceAtLeast(0)
@@ -365,6 +366,7 @@ class MainActivity : Activity() {
             if(event.actionMasked==MotionEvent.ACTION_UP||event.actionMasked==MotionEvent.ACTION_CANCEL||event.actionMasked==MotionEvent.ACTION_POINTER_DOWN)releaseStackTouch()
             return true
         }
+        if(event.actionMasked==MotionEvent.ACTION_DOWN)cancelStackHold()
         var manualStack=false
         if(sceneId=="stack-smash"&&!pipMode&&!exportPaused&&event.actionMasked==MotionEvent.ACTION_DOWN&&gestureLayers?.hitTest(event.rawX,event.rawY)!=true&&!StudioRuntime.stackAutomatic()){
             val v=surface;val rect=android.graphics.Rect()
@@ -434,7 +436,8 @@ class MainActivity : Activity() {
     private var panelUpdate:((Boolean)->Unit)?=null
     private var backgroundLabel:TextView?=null
     private fun haptic(view:View){if(haptics)view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)}
-    override fun onPictureInPictureModeChanged(inPip:Boolean,newConfig:android.content.res.Configuration){super.onPictureInPictureModeChanged(inPip,newConfig);pipMode=inPip;panelUpdate?.invoke(inPip||collapsed)}
+    override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(!hasFocus)releaseStackTouch()}
+    override fun onPictureInPictureModeChanged(inPip:Boolean,newConfig:android.content.res.Configuration){super.onPictureInPictureModeChanged(inPip,newConfig);if(inPip)releaseStackTouch();pipMode=inPip;panelUpdate?.invoke(inPip||collapsed)}
     private var sceneId="recursive-squares"
     private var parameterBar:SeekBar?=null
     private var speedBar:SeekBar?=null

@@ -50,7 +50,7 @@ class DominoLayout(val design:DominoDesign,val count:Int){
     private val contactTimes=DoubleArray(count)
     val pass:Double
     val period:Double
-    private val tiltLimit=1.42
+    private val tiltLimit=min(1.42,acos((doubleArrayOf(.085,.14,.23,.12,.21,.065)[design.model]*1.15/spacing).coerceIn(.05,.95)))
     init{
         // Integrate from small to large with arc-length increments proportional
         // to local height. Curvature stays bounded relative to object width.
@@ -85,7 +85,7 @@ class DominoLayout(val design:DominoDesign,val count:Int){
             contactTimes[k]=t+if(design.mode==0)falls[k]*.58 else contact
             t+=lag
         }
-        pass=max(t,starts.last()+falls.last())+.45
+        pass=max(t,starts.indices.maxOf{starts[it]+falls[it]})+.45
         period=if(design.mode==0)2*pass else pass+.8
     }
     private fun gravityTime(length:Double,target:Double):Double{

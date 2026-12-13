@@ -492,11 +492,11 @@ class MainActivity : Activity() {
         text=s; textSize=size; setTextColor(color); if(bold)setTypeface(typeface,Typeface.BOLD)
     }
     private fun send(action:(SquaresRenderer)->Unit) { val e=renderer?:return; surface?.queueEvent { action(e) } }
-    private fun applyGameLook(value:StudioLook){applyLook(if(sceneId=="stack-smash")value.copy(backdrop=look.backdrop)else value)}
+    private fun applyGameLook(value:StudioLook){applyLook(if(sceneId=="stack-smash"||sceneId=="domino-cascade")value.copy(backdrop=look.backdrop)else value)}
     private fun chooseStackScenery(){choose("Scenery presets · independent of game",StackScenery.names,look.backdrop){applyLook(look.copy(backdrop=it))}}
     private fun applyLook(value:StudioLook) {
         look=value
-        getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("bg",look.background).putInt("a",look.first).putInt("b",look.second).putInt("style",look.style).putInt(if(sceneId=="stack-smash")"stack-backdrop-v2" else "backdrop",look.backdrop).apply()
+        getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("bg",look.background).putInt("a",look.first).putInt("b",look.second).putInt("style",look.style).putInt(when(sceneId){"stack-smash"->"stack-backdrop-v2";"domino-cascade"->"domino-backdrop-v1";else->"backdrop"},look.backdrop).apply()
         send { it.setLook(value) }
         if(::lookSummary.isInitialized)lookSummary.text=StudioLook.styles[look.style]+"  ·  "+(if(sceneId=="stack-smash")StackScenery.names else if(sceneId=="domino-cascade")listOf("Custom floor","Pearl studio","Midnight studio","Ivory studio") else StudioLook.backdrops)[look.backdrop]
     }
@@ -531,6 +531,7 @@ class MainActivity : Activity() {
         look=StudioLook(prefs.getInt("bg",look.background),prefs.getInt("a",look.first),prefs.getInt("b",look.second),prefs.getInt("style",0).coerceIn(0,4),prefs.getInt("backdrop",1).coerceIn(0,3))
         sceneId=prefs.getString("scene","recursive-squares")?.takeIf{it in sceneIds}?:"recursive-squares"
         if(sceneId=="stack-smash")look=look.copy(backdrop=prefs.getInt("stack-backdrop-v2",look.backdrop).coerceIn(StackScenery.names.indices))
+        if(sceneId=="domino-cascade")look=look.copy(backdrop=prefs.getInt("domino-backdrop-v1",1).coerceIn(0,3))
         StudioRuntime.initialize(this,sceneId)
         val runtime=StudioRuntime.state()
         sceneId=runtime.id;playing=runtime.playing
@@ -660,7 +661,7 @@ class MainActivity : Activity() {
                 val id=sceneIds[i]
                 if(id!=sceneId){
                     sceneId=id;prefs.edit().putString("scene",id).apply()
-                    applyLook(look.copy(backdrop=if(id=="stack-smash")prefs.getInt("stack-backdrop-v2",prefs.getInt("backdrop",1)).coerceIn(StackScenery.names.indices)else prefs.getInt("backdrop",1).coerceIn(StudioLook.backdrops.indices)))
+                    applyLook(look.copy(backdrop=if(id=="stack-smash")prefs.getInt("stack-backdrop-v2",prefs.getInt("backdrop",1)).coerceIn(StackScenery.names.indices)else if(id=="domino-cascade")prefs.getInt("domino-backdrop-v1",1).coerceIn(0,3)else prefs.getInt("backdrop",1).coerceIn(StudioLook.backdrops.indices)))
                     sceneTitle.text=sceneNames[i]
                     category.text=sceneCategories[i]
                     state.text="Loading scene…";playing=true;playButton.text="Pause"

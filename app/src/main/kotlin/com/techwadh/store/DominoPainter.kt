@@ -228,6 +228,7 @@ class DominoPainter:AutoCloseable{
         private val VERTEX="""
             #version 300 es
             precision highp float;
+            precision highp int;
             layout(location=0) in vec3 aPos;
             layout(location=1) in vec3 aNormal;
             layout(location=2) in vec4 m0;
@@ -252,6 +253,7 @@ class DominoPainter:AutoCloseable{
         private val FRAGMENT="""
             #version 300 es
             precision highp float;
+            precision highp int;
             in vec3 vNormal,vWorld,vColor,vLocal;
             uniform vec3 uEye;
             uniform int uPass,uStyle;

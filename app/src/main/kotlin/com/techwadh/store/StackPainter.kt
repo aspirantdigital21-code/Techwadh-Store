@@ -4,6 +4,7 @@ import android.opengl.GLES30 as G
 import android.opengl.Matrix
 import com.techwadh.engine.StackDesign as D
 import com.techwadh.engine.StackFrame
+import com.techwadh.engine.StackShape
 import com.techwadh.engine.RailVec as V
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -45,6 +46,9 @@ class StackPainter:AutoCloseable{
     private var program=0
     private var sector:Mesh?=null;private var sectorStream:Stream?=null
     private val sectors=Batch()
+    private val shapeBatches=Array(3){Batch()}
+    private val shapeMeshes=Array(5){arrayOfNulls<Mesh>(StackShape.types(it))}
+    private val shapeStreams=arrayOfNulls<Stream>(3)
     private val hud=StackHud()
     private val scenery=StackScenery()
     private var waveMesh:Mesh?=null;private var waveStream:Stream?=null
@@ -115,14 +119,20 @@ class StackPainter:AutoCloseable{
         box=mesh(false);cylinder=mesh(true);sphere=mesh(true,true);sector=mesh(false,false,true);waveMesh=mesh(false,false,false,true)
         glassLoc=G.glGetUniformLocation(program,"uGlass");atmosphereLoc=G.glGetUniformLocation(program,"uAtmosphere")
         fun stream():Stream{G.glGenBuffers(1,n,0);check(n[0]!=0);return Stream(n[0])}
-        boxStream=stream();cylinderStream=stream();sphereStream=stream();sectorStream=stream();waveStream=stream();hud.initialize();scenery.initialize()
+        boxStream=stream();cylinderStream=stream();sphereStream=stream();sectorStream=stream();waveStream=stream();for(i in shapeStreams.indices)shapeStreams[i]=stream();hud.initialize();scenery.initialize()
     }
 
-    private fun mesh(round:Boolean,spherical:Boolean=false,wedge:Boolean=false,torus:Boolean=false):Mesh{
+    private fun mesh(round:Boolean,spherical:Boolean=false,wedge:Boolean=false,torus:Boolean=false,shape:Int=-1,part:Int=0):Mesh{
         val vertices=ArrayList<Float>()
         fun tri(a:V,b:V,c:V,n:V){for(p in listOf(a,b,c)){vertices.add(p.x.toFloat());vertices.add(p.y.toFloat());vertices.add(p.z.toFloat());vertices.add(n.x.toFloat());vertices.add(n.y.toFloat());vertices.add(n.z.toFloat())}}
         fun quad(a:V,b:V,c:V,d:V,n:V){tri(a,b,c,n);tri(a,c,d,n)}
-        if(torus){
+        if(shape>=0){
+            val points=StackShape.vertices(shape,part)
+            for(face in StackShape.faces){
+                val n=StackShape.normal(points,face)
+                quad(points[face[0]],points[face[1]],points[face[2]],points[face[3]],n)
+            }
+        }else if(torus){
             fun p(a:Double,b:Double)=V((1+.036*cos(b))*cos(a),.036*sin(b),(1+.036*cos(b))*sin(a))
             for(i in 0 until 48)for(j in 0 until 8){
                 val a=i*2*PI/48;val b=(i+1)*2*PI/48;val c=j*2*PI/8;val d=(j+1)*2*PI/8
@@ -198,7 +208,7 @@ class StackPainter:AutoCloseable{
     }
     fun draw(f:StackFrame,width:Int,height:Int,look:StudioLook){
         scenery.draw(f,width,height,look.backdrop)
-        boxes.clear();cylinders.clear();spheres.clear();sectors.clear();waves.clear()
+        boxes.clear();cylinders.clear();spheres.clear();sectors.clear();waves.clear();shapeBatches.forEach{it.clear()}
         val origin=f.camera;val last=min(f.total,f.cleared+58)
         val shaftTop=origin-2.8;val shaftBottom=min(f.total*D.SPACE+1.0,origin+19)
         val hazard=rgb(28,34,45);val shaft=rgb(220,231,239)
@@ -210,7 +220,11 @@ class StackPainter:AutoCloseable{
             val c=mix(paletteA,paletteB,(i.toDouble()/f.total).coerceIn(0.0,1.0))
             for(j in 0 until D.SEGMENTS){
                 val a=angle+(j+.5)*2*PI/D.SEGMENTS
-                wedge(V(cos(a)*1.12,y,sin(a)*1.12),a,0.0,if(D.hazard(f.variant,i,f.level,j))hazard else c)
+                val p=V(cos(a)*1.12,y,sin(a)*1.12)
+                val color=if(D.hazard(f.variant,i,f.level,j))hazard else c
+                if(f.geometry==2){
+                    shapeBatches[StackShape.type(f.variant,j)].add(p,V(cos(a),0.0,sin(a)),Y,V(-sin(a),0.0,cos(a)),color)
+                }else wedge(p,a,0.0,color)
             }
         }
         if(f.total<=last){
@@ -226,7 +240,12 @@ class StackPainter:AutoCloseable{
         for(k in f.debris.indices step 7){
             val a=f.debris[k+3].toDouble();val tilt=f.debris[k+4].toDouble()
             val c=if(f.debris[k+6]>.5f)hazard else mix(paletteA,paletteB,f.debris[k+5].toDouble())
-            wedge(V(f.debris[k].toDouble(),origin-f.debris[k+1],f.debris[k+2].toDouble()),a,tilt,c)
+            val p=V(f.debris[k].toDouble(),origin-f.debris[k+1],f.debris[k+2].toDouble())
+            if(f.geometry==2){
+                val j=k/7*10;val sector=f.rigid[j].toInt().coerceIn(0,D.SEGMENTS-1)
+                fun axis(n:Int)=V(f.rigid[j+n].toDouble(),f.rigid[j+n+1].toDouble(),f.rigid[j+n+2].toDouble())
+                shapeBatches[StackShape.type(f.variant,sector)].add(p,axis(1),axis(4),axis(7),c)
+            }else wedge(p,a,tilt,c)
         }
         val by=origin-f.depth
         val ballColor=rgb(22,160,242)
@@ -274,6 +293,10 @@ class StackPainter:AutoCloseable{
         checkNotNull(waveStream).upload(waves,G.GL_STREAM_DRAW)
         checkNotNull(boxStream).upload(boxes,G.GL_STREAM_DRAW);checkNotNull(cylinderStream).upload(cylinders,G.GL_STREAM_DRAW)
         checkNotNull(sphereStream).upload(spheres,G.GL_STREAM_DRAW);checkNotNull(sectorStream).upload(sectors,G.GL_STREAM_DRAW)
+        if(f.geometry==2)for(i in 0 until StackShape.types(f.variant)){
+            if(shapeMeshes[f.variant][i]==null)shapeMeshes[f.variant][i]=mesh(false,shape=f.variant,part=i)
+            checkNotNull(shapeStreams[i]).upload(shapeBatches[i],G.GL_STREAM_DRAW)
+        }
         val aspect=width.toDouble().coerceAtLeast(1.0)/height.coerceAtLeast(1)
         val worldH=max(8.6,4.95/aspect);val worldW=worldH*aspect
         val eye=V(0.0,5.1,10.8);val cy=-2.2
@@ -286,7 +309,7 @@ class StackPainter:AutoCloseable{
         G.glUniform3f(fogLoc,Color.red(look.background)/255f,Color.green(look.background)/255f,Color.blue(look.background)/255f)
         G.glUniform1i(styleLoc,look.style);G.glUniform1i(terrainLoc,0);G.glUniform1i(glassLoc,0);G.glUniform1i(atmosphereLoc,0)
         draw(checkNotNull(box),checkNotNull(boxStream));draw(checkNotNull(cylinder),checkNotNull(cylinderStream))
-        draw(checkNotNull(sector),checkNotNull(sectorStream));G.glUniform1i(styleLoc,2);draw(checkNotNull(sphere),checkNotNull(sphereStream))
+        if(f.geometry==2){for(i in 0 until StackShape.types(f.variant))draw(checkNotNull(shapeMeshes[f.variant][i]),checkNotNull(shapeStreams[i]))}else draw(checkNotNull(sector),checkNotNull(sectorStream));G.glUniform1i(styleLoc,2);draw(checkNotNull(sphere),checkNotNull(sphereStream))
         if(waves.count>0){
             G.glEnable(G.GL_BLEND);G.glBlendFunc(G.GL_SRC_ALPHA,G.GL_ONE_MINUS_SRC_ALPHA)
             G.glDepthMask(false);G.glUniform1i(glassLoc,1)
@@ -298,6 +321,8 @@ class StackPainter:AutoCloseable{
     }
     override fun close(){
         hud.close();scenery.close()
+        for(row in shapeMeshes)for(m in row.filterNotNull()){G.glDeleteVertexArrays(1,intArrayOf(m.vao),0);G.glDeleteBuffers(1,intArrayOf(m.vbo),0)}
+        for(s in shapeStreams.filterNotNull())G.glDeleteBuffers(1,intArrayOf(s.id),0)
         for(m in listOfNotNull(box,cylinder,sphere,sector,waveMesh)){G.glDeleteVertexArrays(1,intArrayOf(m.vao),0);G.glDeleteBuffers(1,intArrayOf(m.vbo),0)}
         for(s in listOfNotNull(boxStream,cylinderStream,sphereStream,sectorStream,waveStream))G.glDeleteBuffers(1,intArrayOf(s.id),0)
         if(program!=0)G.glDeleteProgram(program)

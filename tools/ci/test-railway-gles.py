@@ -364,7 +364,7 @@ bind(G,"glUniform1f",None,I,F)(loc(scenic,b"uTime"),5)
 bind(G,"glUniform1f",None,I,F)(loc(scenic,b"uHeight"),.3)
 bind(G,"glDisable",None,U)(0x0B71)
 scenes=[]
-for theme in (1,2,3):
+for theme in range(1,8):
     bind(G,"glUniform1i",None,I,I)(loc(scenic,b"uTheme"),theme)
     bind(G,"glDrawArrays",None,U,I,I)(5,0,4)
     pix=(C.c_ubyte*(16*16*4))()
@@ -373,8 +373,8 @@ for theme in (1,2,3):
     rgb={bytes(pix[i:i+3]) for i in range(0,len(pix),4)}
     assert len(rgb)>16,("Flat scenic theme",theme,len(rgb))
     scenes.append(bytes(pix))
-assert len(set(scenes))==3
-print("PASS: all three original scenic themes rendered")
+assert len(set(scenes))==7
+print("PASS: all seven original scenic themes rendered")
 bind(E,"eglMakeCurrent",U,P,P,P,P)(display,None,None,None)
 bind(E,"eglDestroyContext",U,P,P)(display,ctx)
 bind(E,"eglDestroySurface",U,P,P)(display,surface)

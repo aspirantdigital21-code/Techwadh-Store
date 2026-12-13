@@ -320,11 +320,11 @@ class MainActivity : Activity() {
                 bar.progress=p;parameterText?.text=capLabel(p)
                 val resume=playing;send{it.setDepth(p);it.setPlaying(resume)}
             }
-            GestureAction.LOOK->{val list=StudioLook.quickLooks;val i=list.indexOfFirst{it.second==look};applyLook(list[if(i<0){if(direction>0)0 else list.lastIndex}else GesturePolicy.cycle(i,direction,list.size)].second)}
+            GestureAction.LOOK->{val list=StudioLook.quickLooks;val i=list.indexOfFirst{it.second==look};applyGameLook(list[if(i<0){if(direction>0)0 else list.lastIndex}else GesturePolicy.cycle(i,direction,list.size)].second)}
             GestureAction.PALETTE->{val list=StudioLook.palettes;val i=list.indexOf(look.first to look.second);val p=list[if(i<0){if(direction>0)0 else list.lastIndex}else GesturePolicy.cycle(i,direction,list.size)];applyLook(look.copy(first=p.first,second=p.second))}
             GestureAction.BACKGROUND->{val list=StudioLook.backgrounds;val i=list.indexOfFirst{it.second==look.background};applyLook(look.copy(background=list[if(i<0){if(direction>0)0 else list.lastIndex}else GesturePolicy.cycle(i,direction,list.size)].second))}
             GestureAction.MATERIAL->applyLook(look.copy(style=GesturePolicy.cycle(look.style,direction,StudioLook.styles.size)))
-            GestureAction.BACKDROP->applyLook(look.copy(backdrop=GesturePolicy.cycle(look.backdrop,direction,StudioLook.backdrops.size)))
+            GestureAction.BACKDROP->applyLook(look.copy(backdrop=GesturePolicy.cycle(look.backdrop,direction,if(sceneId=="stack-smash")StackScenery.names.size else StudioLook.backdrops.size)))
             GestureAction.DESIGN->{if(ExportJobs.status.active||preparingExport)return false;setDesign(GesturePolicy.cycle(variant,direction,variants().size))}
             GestureAction.SHAPE->{
                 if(sceneId!="cube-continuum"||ExportJobs.status.active||preparingExport)return false
@@ -435,9 +435,11 @@ class MainActivity : Activity() {
         text=s; textSize=size; setTextColor(color); if(bold)setTypeface(typeface,Typeface.BOLD)
     }
     private fun send(action:(SquaresRenderer)->Unit) { val e=renderer?:return; surface?.queueEvent { action(e) } }
+    private fun applyGameLook(value:StudioLook){applyLook(if(sceneId=="stack-smash")value.copy(backdrop=look.backdrop)else value)}
+    private fun chooseStackScenery(){choose("Scenery presets · independent of game",StackScenery.names,look.backdrop){applyLook(look.copy(backdrop=it))}}
     private fun applyLook(value:StudioLook) {
         look=value
-        getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("bg",look.background).putInt("a",look.first).putInt("b",look.second).putInt("style",look.style).putInt("backdrop",look.backdrop).apply()
+        getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("bg",look.background).putInt("a",look.first).putInt("b",look.second).putInt("style",look.style).putInt(if(sceneId=="stack-smash")"stack-backdrop-v2" else "backdrop",look.backdrop).apply()
         send { it.setLook(value) }
         if(::lookSummary.isInitialized)lookSummary.text=StudioLook.styles[look.style]+"  ·  "+(if(sceneId=="stack-smash")StackScenery.names else StudioLook.backdrops)[look.backdrop]
     }
@@ -471,6 +473,7 @@ class MainActivity : Activity() {
         gestureSettings=FullscreenGestureSettings(prefs)
         look=StudioLook(prefs.getInt("bg",look.background),prefs.getInt("a",look.first),prefs.getInt("b",look.second),prefs.getInt("style",0).coerceIn(0,4),prefs.getInt("backdrop",1).coerceIn(0,3))
         sceneId=prefs.getString("scene","recursive-squares")?.takeIf{it in sceneIds}?:"recursive-squares"
+        if(sceneId=="stack-smash")look=look.copy(backdrop=prefs.getInt("stack-backdrop-v2",look.backdrop).coerceIn(StackScenery.names.indices))
         StudioRuntime.initialize(this,sceneId)
         val runtime=StudioRuntime.state()
         sceneId=runtime.id;playing=runtime.playing
@@ -483,7 +486,7 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(sceneNames[sceneIndex()],21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B35",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B36",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(sceneCategories[sceneIndex()],10f,accent,true);info.addView(category);root.addView(info)
@@ -590,12 +593,14 @@ class MainActivity : Activity() {
         val gameRow=row();stackRow=gameRow
         stackMode=action(gameRow,"Manual · Hold to smash"){if(sceneId=="stack-smash"){val auto=!StudioRuntime.stackAutomatic();StudioRuntime.stackAuto(auto);stackMode?.text=if(auto)"Auto run · ON" else "Manual · Hold to smash"}}
         action(gameRow,"Fullscreen play"){collapsed=true;updatePanel(true)}
+        action(gameRow,"Scenery"){chooseStackScenery()}
         refreshDesign()
         library.setOnClickListener{
             choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum","08 · Helix Railway","17 · Infinite Fractal Studio","18 · Stack Smash"),sceneIndex()){i->
                 val id=sceneIds[i]
                 if(id!=sceneId){
                     sceneId=id;prefs.edit().putString("scene",id).apply()
+                    applyLook(look.copy(backdrop=if(id=="stack-smash")prefs.getInt("stack-backdrop-v2",prefs.getInt("backdrop",1)).coerceIn(StackScenery.names.indices)else prefs.getInt("backdrop",1).coerceIn(StudioLook.backdrops.indices)))
                     sceneTitle.text=sceneNames[i]
                     category.text=sceneCategories[i]
                     state.text="Loading scene…";playing=true;playButton.text="Pause"
@@ -620,11 +625,11 @@ class MainActivity : Activity() {
         action(r2,"Color A"){colorDialog("First scene color",look.first){applyLook(look.copy(first=it))}}
         action(r2,"Color B"){colorDialog("Second scene color",look.second){applyLook(look.copy(second=it))}}
         val presetRow=row()
-        action(presetRow,"Quick looks"){choose("Complete look presets",StudioLook.quickLooks.map{it.first},StudioLook.quickLooks.indexOfFirst{it.second==look}){applyLook(StudioLook.quickLooks[it].second)}}
+        action(presetRow,"Quick looks"){choose("Complete look presets",StudioLook.quickLooks.map{it.first},StudioLook.quickLooks.indexOfFirst{it.second==look}){applyGameLook(StudioLook.quickLooks[it].second)}}
         action(presetRow,"Custom BG"){colorDialog("Custom background",look.background){applyLook(look.copy(background=it))}}
         val r3=row()
         action(r3,"Background color"){colorDialog("Custom background",look.background){applyLook(look.copy(background=it))}}
-        action(r3,"Reset look"){applyLook(StudioLook())}
+        action(r3,"Reset look"){applyGameLook(StudioLook())}
         section("Text")
         fun editText(add:Boolean){
             if(add&&textLayers.all.count{!it.id.startsWith("live-")}>=textLayers.capacity){Toast.makeText(this,"Maximum 12 text layers",Toast.LENGTH_SHORT).show();return}

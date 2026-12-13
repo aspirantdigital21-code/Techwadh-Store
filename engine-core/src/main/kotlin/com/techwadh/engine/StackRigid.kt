@@ -76,7 +76,7 @@ object StackRigid {
             if(speed>1e-7){
                 val axis=p.w*(1/speed);val angle=speed*dt;val c=cos(angle);val s=sin(angle)
                 fun rotate(v:RailVec)=v*c+axis.cross(v)*s+axis*(axis.dot(v)*(1-c))
-                p.x=rotate(p.x).unit();val yy=rotate(p.y);p.y=(yy-p.x*yy.dot(p.x)).unit();p.z=p.y.cross(p.x)*(-1.0)
+                p.x=rotate(p.x).unit();val yy=rotate(p.y);p.y=(yy-p.x*yy.dot(p.x)).unit()
                 // The authored basis has x cross y = z.
                 p.z=p.x.cross(p.y).unit()
             }

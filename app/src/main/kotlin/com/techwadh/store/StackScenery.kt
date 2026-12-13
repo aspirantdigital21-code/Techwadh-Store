@@ -72,7 +72,7 @@ class StackScenery:AutoCloseable{
     }
     override fun close(){releaseTarget();if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0);if(program!=0)G.glDeleteProgram(program);vao=0;program=0}
     companion object{
-        val names=listOf("Solid studio","Alpine valley","Sunset canyon","Moonlit highlands")
+        val names=listOf("Solid studio","Alpine valley","Sunset canyon","Moonlit highlands","Tropical coastline","Neon metropolis","Desert dunes","Orbital horizon")
         private val VERTEX="""
             #version 300 es
             precision highp float;
@@ -109,9 +109,85 @@ class StackScenery:AutoCloseable{
                 for(int k=0;k<3;k++){float t=h-float(k)*.19;crown=max(crown,step(0.0,t)*step(t,.55)*step(x,.24*(1.0-t/.55)));}
                 return max(crown,step(x,.035)*step(0.0,h)*step(h,.40));
             }
+            vec3 coast(vec2 p,float x,float y){
+                vec3 c=mix(vec3(.81,.94,.97),vec3(.10,.55,.80),smoothstep(.45,1.0,y));
+                float cloud=fbm(vec2(x*5.0+uTime*.015,y*23.0));
+                c=mix(c,vec3(.99,.98,.92),smoothstep(.46,.68,cloud)*smoothstep(.56,.71,y)*.80);
+                if(y<.48){
+                    float depth=.48-y;
+                    float wave=sin(90.0*depth+6.0*noise(vec2(x*12.0,depth*21.0))+uTime*.75);
+                    c=mix(vec3(.19,.80,.75),vec3(.045,.35,.59),smoothstep(0.0,.42,depth));
+                    c+=vec3(.20,.31,.29)*pow(max(0.0,wave),12.0)*(.35+depth);
+                }
+                for(int i=0;i<3;i++){
+                    float l=float(i);float edge=-.31+l*.08+ridge(y*5.0+l*7.0,42.0+l,1.8)*.16;
+                    float cliff=1.0-smoothstep(edge-.003,edge+.003,x);
+                    float top=.50-l*.06+.14*ridge(x*8.0+l*3.0,52.0+l,1.5);
+                    cliff*=1.0-smoothstep(top-.002,top+.002,y);
+                    vec3 rock=mix(vec3(.20,.38,.22),vec3(.62,.48,.29),smoothstep(.03,.11,top-y));
+                    rock*=.75+.5*fbm(vec2(x*35.0,y*52.0));
+                    c=mix(c,rock,cliff);
+                }
+                return c;
+            }
+            vec3 city(vec2 p,float x,float y){
+                vec3 c=mix(vec3(.46,.21,.43),vec3(.025,.045,.16),smoothstep(.15,1.0,y));
+                float star=step(.996,hash(floor(vec2(x,y)*165.0)))*(1.0-smoothstep(.03,.2,length(fract(vec2(x,y)*165.0)-.5)));
+                c+=star*.35;
+                float moon=1.0-smoothstep(.061,.063,length(vec2(x-.17,y-.79)));
+                c=mix(c,vec3(.83,.90,1.0),moon);
+                for(int i=0;i<4;i++){
+                    float l=float(i);float cell=(x+l*.021)*(16.0+l*7.0);float id=floor(cell);float q=fract(cell);
+                    float h=.20+(1.0-hash(vec2(id,l+15.0)))*(.45-l*.058);
+                    float building=step(.08,q)*step(q,.92)*step(y,h);
+                    vec3 wall=mix(vec3(.16,.15,.32),vec3(.025,.035,.075),l/3.0);
+                    float windows=step(.2,fract(q*5.0))*step(fract(q*5.0),.73)*step(.2,fract(y*48.0))*step(fract(y*48.0),.58);
+                    float lit=step(.35,hash(vec2(floor(q*5.0)+id*7.0,floor(y*48.0)+l*13.0)));
+                    vec3 light=mix(vec3(.09,.75,1.0),vec3(1.0,.39,.75),hash(vec2(id,l)));
+                    c=mix(c,wall+light*windows*lit*.70,building);
+                    float roof=step(abs(q-.5),.018)*step(h,y)*step(y,h+.065*hash(vec2(id,4.0)));
+                    c=mix(c,light*.7,roof);
+                }
+                return c;
+            }
+            vec3 dunes(vec2 p,float x,float y){
+                vec3 c=mix(vec3(1.0,.78,.47),vec3(.30,.53,.67),smoothstep(.32,1.0,y));
+                float d=length(vec2(x+.16,y-.78));c+=vec3(1.0,.6,.25)*.20*exp(-d*6.0);
+                c=mix(c,vec3(1.0,.94,.65),1.0-smoothstep(.060,.062,d));
+                for(int i=0;i<6;i++){
+                    float l=float(i);float f=2.1+l*.65;
+                    float crest=.60-l*.079+.07*sin(x*f*4.0+l*1.9)+.035*sin(x*f*8.0+l*3.2);
+                    float slope=cos(x*f*4.0+l*1.9);
+                    float ripple=sin(190.0*(crest-y)+x*35.0+4.0*noise(vec2(x*13.0,y*18.0)));
+                    vec3 sand=mix(vec3(.81,.46,.22),vec3(.98,.73,.38),.5+.45*slope);
+                    sand*=.83+.17*smoothstep(0.0,.14,crest-y)+.035*ripple;
+                    sand=mix(sand,vec3(.94,.66,.40),.36*(1.0-l/5.0));
+                    c=mix(c,sand,1.0-smoothstep(crest-.002,crest+.002,y));
+                }
+                return c;
+            }
+            vec3 orbit(vec2 p,float x,float y){
+                vec3 c=vec3(.014,.02,.07)+vec3(.12,.035,.24)*fbm(vec2(x*6.0,y*5.0));
+                vec2 g=vec2(x,y)*180.0;
+                float star=step(.991,hash(floor(g)))*(1.0-smoothstep(.02,.23,length(fract(g)-.5)));
+                c+=star*vec3(.74,.85,1.0);
+                vec2 q=vec2(x+.04,y-.23);float r=.39;
+                float rr=length(q)/r;
+                if(rr<1.0){
+                    vec3 n=vec3(q/r,sqrt(max(0.0,1.0-rr*rr)));
+                    float f=fbm(n.xy*7.0+vec2(uTime*.006,2.0));
+                    vec3 surface=mix(vec3(.05,.22,.48),vec3(.31,.58,.23),smoothstep(.45,.59,f));
+                    float clouds=smoothstep(.55,.71,fbm(n.xy*13.0+vec2(3.2,1.4)));
+                    surface=mix(surface,vec3(.90,.95,1.0),clouds*.75);
+                    float lit=max(0.0,dot(n,normalize(vec3(-.7,.7,.55))));
+                    c=surface*(.12+.88*lit)+vec3(.09,.38,.80)*pow(rr,11.0);
+                }else c+=vec3(.04,.19,.53)*exp(-(rr-1.0)*36.0);
+                return c;
+            }
             void main(){
                 vec2 p=vUv;float x=(p.x-.5)*uAspect;
                 float y=p.y+.035*uHeight;
+                if(uTheme>=4){vec3 c=uTheme==4?coast(p,x,y):uTheme==5?city(p,x,y):uTheme==6?dunes(p,x,y):orbit(p,x,y);frag=vec4(clamp(c,0.0,1.0),1.0);return;}
                 vec3 zen=vec3(.14,.40,.67),horizon=vec3(.79,.88,.92),farC=vec3(.39,.53,.65),nearC=vec3(.10,.24,.25);
                 vec3 rock=vec3(.30,.40,.43),snow=vec3(.91,.95,.97);
                 if(uTheme==2){zen=vec3(.25,.22,.44);horizon=vec3(1.0,.67,.39);farC=vec3(.59,.33,.36);nearC=vec3(.26,.12,.15);rock=vec3(.64,.31,.17);snow=vec3(.97,.63,.39);}

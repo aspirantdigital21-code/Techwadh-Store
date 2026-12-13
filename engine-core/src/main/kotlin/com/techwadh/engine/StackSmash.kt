@@ -43,9 +43,9 @@ object StackDesign {
 data class StackFrame(val variant:Int,val parameter:Int,val level:Int,val total:Int,val cleared:Int,
     val score:Int,val angle:Double,val depth:Double,val camera:Double,val velocity:Double,
     val charge:Double,val power:Double,val status:Int,val automatic:Boolean,val smashing:Boolean,
-    val time:Double,val bounceAge:Double,val debris:FloatArray,val events:LongArray,val waveDepth:Double=depth,val rigid:FloatArray=FloatArray(0)){
+    val time:Double,val bounceAge:Double,val debris:FloatArray,val events:LongArray,val waveDepth:Double=depth,val rigid:FloatArray=FloatArray(0),val geometry:Int=1){
     init {require(variant in 0..4&&parameter in 0..4&&level>=1&&total in 1..480&&cleared in 0..total)
-        require(status in 0..2&&debris.size%7==0&&debris.size<=StackDesign.MAX_DEBRIS*7&&events.size==6);require(rigid.isEmpty()||rigid.size==debris.size/7*10)}
+        require(status in 0..2&&debris.size%7==0&&debris.size<=StackDesign.MAX_DEBRIS*7&&events.size==6);require(geometry in 1..2);require(if(geometry==2)rigid.size==debris.size/7*10 else rigid.isEmpty())}
     val label get()= "Level "+level+" · "+score+" pts · "+cleared+"/"+total+(if(status==1)" · Retry" else if(status==2)" · Complete" else if(power>0)" · FIRE" else "")
 }
 class StackSmash:Scene<StackFrame>{
@@ -147,7 +147,7 @@ class StackSmash:Scene<StackFrame>{
             var j=i*10;rigid[j++]=p.sector.toFloat()
             for(a in listOf(p.x,p.y,p.z)){rigid[j++]=a.x.toFloat();rigid[j++]=a.y.toFloat();rigid[j++]=a.z.toFloat()}
         }
-        return StackFrame(variant,parameter,level,total,cleared,score,angle,depth,camera,velocity,charge,power,status,automatic,smashing,time,bounceAge,data,events.copyOf(),waveDepth,rigid)
+        return StackFrame(variant,parameter,level,total,cleared,score,angle,depth,camera,velocity,charge,power,status,automatic,smashing,time,bounceAge,data,events.copyOf(),waveDepth,rigid,2)
     }
     override fun close(){pieces.clear()}
 }

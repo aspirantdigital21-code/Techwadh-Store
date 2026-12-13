@@ -3,6 +3,7 @@ import android.graphics.Color
 import android.opengl.GLES30 as G
 import com.techwadh.engine.SquareFrame
 import com.techwadh.engine.FountainFrame
+import com.techwadh.engine.FractalFrame
 import com.techwadh.engine.CubeFrame
 import com.techwadh.engine.RailFrame
 import com.techwadh.engine.ParticleFrame
@@ -16,6 +17,7 @@ class ScenePainter:AutoCloseable {
     private var cube:CubePainter?=null
     private var railway:RailwayPainter?=null
     private var fountain:FountainPainter?=null
+    private var fractal:FractalPainter?=null
     private var mechanicalFountain:MechanicalFountainPainter?=null
     private var program=0;private var vao=0;private var particleVbo=0
     private val particleData=ByteBuffer.allocateDirect(ParticleReactor.CAPACITY*12).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -83,6 +85,10 @@ class ScenePainter:AutoCloseable {
             }
             G.glBindVertexArray(0)
         }
+        if(frame is FractalFrame){
+            val p=fractal?:FractalPainter().also{new->try{new.initialize();fractal=new}catch(e:Exception){new.close();throw e}}
+            p.draw(frame,width,height,look)
+        }
         if(frame is FountainFrame&&frame.mechanical){
             val p=mechanicalFountain?:MechanicalFountainPainter().also{new->try{new.initialize();mechanicalFountain=new}catch(e:Exception){new.close();throw e}}
             p.draw(frame,width,height,look)
@@ -101,7 +107,7 @@ class ScenePainter:AutoCloseable {
         }
     }
     override fun close(){
-        cube?.close();cube=null;railway?.close();railway=null;fountain?.close();fountain=null;mechanicalFountain?.close();mechanicalFountain=null
+        cube?.close();cube=null;railway?.close();railway=null;fountain?.close();fountain=null;mechanicalFountain?.close();mechanicalFountain=null;fractal?.close();fractal=null
         if(particleVbo!=0)G.glDeleteBuffers(1,intArrayOf(particleVbo),0)
         if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0)
         if(program!=0)G.glDeleteProgram(program)

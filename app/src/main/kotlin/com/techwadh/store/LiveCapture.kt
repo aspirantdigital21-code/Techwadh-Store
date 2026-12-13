@@ -53,7 +53,7 @@ object LiveCapture {
         val index=((now-j.firstNs).coerceAtLeast(0)*FPS/1_000_000_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         if(index<=j.lastIndex)return
         if(index>=FPS*3600){stop();return}
-        val id=when(frame){is SquareFrame->"recursive-squares";is ParticleFrame->"multiplication-reactor";is CubeFrame->"cube-continuum";is RailFrame->"helix-railway";is FountainFrame->"marble-fountain";else->return}
+        val id=when(frame){is SquareFrame->"recursive-squares";is ParticleFrame->"multiplication-reactor";is CubeFrame->"cube-continuum";is RailFrame->"helix-railway";is FountainFrame->"marble-fountain";is FractalFrame->"fractal-studio";else->return}
         val layer=overlays?.takeIf{it.first==id}?.second?:TextLayers.ExportLayers(emptyList(),1f)
         if(!j.queue.offer(Sample(index,frame,look,variant,layer,if(enabled)gain else 0f))){
             j.error="Recording stopped: storage writer could not keep up";stop();return
@@ -92,6 +92,7 @@ object LiveCapture {
         when(val f=s.frame){
             is SquareFrame->{o.writeByte(1);o.writeInt(f.depth);o.writeFloat(f.fraction);o.writeInt(f.palette)}
             is ParticleFrame->{o.writeByte(2);o.writeInt(f.count);o.writeFloat(f.angle);o.writeInt(f.limit);o.writeLong(f.hits);o.writeInt(f.variant);for(x in f.packed)o.writeFloat(x)}
+            is FractalFrame->{o.writeByte(7);o.writeInt(f.variant);o.writeInt(f.rate);o.writeDouble(f.seconds)}
             is FountainFrame->{o.writeByte(if(f.mechanical)6 else 5);o.writeInt(f.variant);o.writeInt(f.heightIndex);o.writeInt(f.count);o.writeLong(f.impacts);o.writeFloat(f.apex);for(x in f.packed)o.writeFloat(x);if(f.mechanical){o.writeLong(f.launches);for(x in f.depth)o.writeFloat(x);for(x in f.levers)o.writeFloat(x)}}
             is RailFrame->{o.writeByte(4);o.writeInt(f.variant);o.writeInt(f.wagons);o.writeDouble(f.distance);o.writeDouble(f.velocity);o.writeLong(f.joints)}
             is CubeFrame->{o.writeByte(3);o.writeFloat(f.x);o.writeFloat(f.y);o.writeFloat(f.z);o.writeFloat(f.axisX);o.writeFloat(f.axisZ);o.writeFloat(f.degrees);o.writeInt(f.variant);o.writeLong(f.rolls);o.writeLong(f.fits);o.writeUTF(f.phase);o.writeInt(f.targetX);o.writeInt(f.targetZ);o.writeLong(f.stage);o.writeInt(f.trackW);o.writeInt(f.trackD);o.writeFloat(f.local);o.writeBoolean(f.classic)}
@@ -111,6 +112,7 @@ object LiveCapture {
             val frame=when(input.readUnsignedByte()){
                 1->SquareFrame(input.readInt(),input.readFloat(),input.readInt())
                 2->{val n=input.readInt();check(n in 0..ParticleReactor.CAPACITY);val a=input.readFloat();val l=input.readInt();val h=input.readLong();val p=input.readInt();ParticleFrame(n,a,l,h,FloatArray(n*3){input.readFloat()},p)}
+                7->FractalFrame(input.readInt(),input.readInt(),input.readDouble())
                 6->{val v=input.readInt();val h=input.readInt();val n=input.readInt();check(v in FountainDesign.rigs.indices&&n in 0..FountainDesign.CAPACITY);val hits=input.readLong();val apex=input.readFloat();val packed=FloatArray(n*3){input.readFloat()};val launches=input.readLong();val depth=FloatArray(n){input.readFloat()};val levers=FloatArray(FountainDesign.rigs[v].size*2){input.readFloat()};FountainFrame(v,h,n,hits,apex,packed,depth,levers,launches)}
                 5->{val v=input.readInt();val h=input.readInt();val n=input.readInt();check(n in 0..FountainDesign.CAPACITY);val hits=input.readLong();val apex=input.readFloat();FountainFrame(v,h,n,hits,apex,FloatArray(n*3){input.readFloat()})}
                 4->RailFrame(input.readInt(),input.readInt(),input.readDouble(),input.readDouble(),input.readLong())

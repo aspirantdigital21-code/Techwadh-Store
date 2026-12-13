@@ -262,13 +262,13 @@ class MainActivity : Activity() {
     }
     private var volume=90
     private val squareVariants=listOf("Classic grid","Diamond mosaic","Radial bloom","Row cascade","Twist lattice")
-    private val sceneIds=listOf("recursive-squares","multiplication-reactor","cube-continuum","helix-railway","marble-fountain")
-    private val sceneNames=listOf("Recursive Squares","Multiplication Reactor","Cube Continuum","Helix Railway","Marble Fountain")
-    private val sceneCategories=listOf("GEOMETRY / 09","PARTICLES / 07","3D / 16","RAILWAY / 08","PHYSICS / 01")
+    private val sceneIds=listOf("recursive-squares","multiplication-reactor","cube-continuum","helix-railway","fractal-studio")
+    private val sceneNames=listOf("Recursive Squares","Multiplication Reactor","Cube Continuum","Helix Railway","Infinite Fractal Studio")
+    private val sceneCategories=listOf("GEOMETRY / 09","PARTICLES / 07","3D / 16","RAILWAY / 08","MATHEMATICS / 17")
     private fun sceneIndex()=sceneIds.indexOf(sceneId).coerceAtLeast(0)
-    private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum","helix-railway","marble-fountain"->2;else->3}
+    private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum","helix-railway","fractal-studio"->2;else->3}
     private fun parameterMax()=if(sceneId=="multiplication-reactor")6 else 4
-    private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};"helix-railway"->com.techwadh.engine.HelixRailway.profiles.map{it.name};"marble-fountain"->com.techwadh.engine.FountainDesign.profiles.map{it.title};else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
+    private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};"helix-railway"->com.techwadh.engine.HelixRailway.profiles.map{it.name};"fractal-studio"->com.techwadh.engine.FractalDesign.targets.map{it.name};else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
     private lateinit var gestureSettings:FullscreenGestureSettings
     private var gestureLayers:TextLayers?=null
     private var gestureZone:GestureZone?=null
@@ -299,7 +299,7 @@ class MainActivity : Activity() {
         if(sceneId=="multiplication-reactor")return "Particle cap  ·  "+com.techwadh.engine.ReactorProfile.caps[p]
         if(sceneId=="cube-continuum")return "Fit hold · "+com.techwadh.engine.CubeContinuum.dwells[p]+" s"
         if(sceneId=="helix-railway")return "Train length · "+com.techwadh.engine.HelixRailway.wagonCounts[p]+" wagons + locomotive"
-        if(sceneId=="marble-fountain")return "Drop height · "+com.techwadh.engine.FountainDesign.heights[p]+" m (model)"
+        if(sceneId=="fractal-studio")return "Zoom rate · "+com.techwadh.engine.FractalDesign.rates[p]+" decades/s"
         val n=com.techwadh.engine.RecursiveSquares.side(p)
         return "Max depth "+p+"  ·  "+java.text.NumberFormat.getIntegerInstance().format(n*n)+" tiles"
     }
@@ -472,7 +472,7 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(sceneNames[sceneIndex()],21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B30",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B31",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(sceneCategories[sceneIndex()],10f,accent,true);info.addView(category);root.addView(info)
@@ -578,7 +578,7 @@ class MainActivity : Activity() {
         action(railwayRow,"Railway Studio · Route / Camera / Train"){railSettings()}
         refreshDesign()
         library.setOnClickListener{
-            choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum","08 · Helix Railway","01 · Marble Fountain"),sceneIndex()){i->
+            choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum","08 · Helix Railway","17 · Infinite Fractal Studio"),sceneIndex()){i->
                 val id=sceneIds[i]
                 if(id!=sceneId){
                     sceneId=id;prefs.edit().putString("scene",id).apply()
@@ -587,7 +587,7 @@ class MainActivity : Activity() {
                     state.text="Loading scene…";playing=true;playButton.text="Pause"
                     val p=defaultParameter()
                     parameterBar?.max=parameterMax();parameterBar?.progress=p;parameterText?.text=parameterLabel(p)
-                    parameterBar?.contentDescription=when(i){0->"Maximum subdivision depth";1->"Particle limit";2->"Fit hold duration";3->"Train length";else->"Drop height"}
+                    parameterBar?.contentDescription=when(i){0->"Maximum subdivision depth";1->"Particle limit";2->"Fit hold duration";3->"Train length";else->"Zoom rate"}
                     speedBar?.progress=3;speedText?.text="Speed 1.0×"
                     loadDesign();val v=selectedVariant()
                     send{it.select(id);it.setVariant(v)}

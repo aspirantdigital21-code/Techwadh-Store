@@ -13,8 +13,8 @@ object FractalRoutes {
     const val OVERLAP=1.0
     const val BASE=5.6
     val rates=listOf(.20,.30,.40,.60,.80)
-    val names=listOf("Seahorse expedition","Spiral labyrinth","Coral crown","Mirrored seahorse","Inverted labyrinth")
-    data class Route(val re:String,val im:String,val initial:Double,val offsets:DoubleArray)
+    val names=listOf("Seahorse expedition","Spiral labyrinth","Coral crown","Burning Ship · Crystal sails","Cubic Multibrot · Twin universes")
+    data class Route(val re:String,val im:String,val initial:Double,val offsets:DoubleArray,val family:Int=0)
     private fun data(s:String)=s.trim().split(Regex("[,\\s]+")).map{it.toDouble()}.toDoubleArray()
     val routes=listOf(
         Route("-0.74364504261831865070951098021851395650348927599717485204631025447","0.13182738536412979425985848456384439700024759689026415919388886852",.0001,data("""
@@ -25,7 +25,13 @@ object FractalRoutes {
         """)),
         Route("-0.095649685899677522275987519992350307045085164286626494189686869723","0.95900015451004487421422689719229868021302262048506331987076359237",.025,data("""
           -.217867118,-.108545748,-.159603609,.103856238,-.137939986,-.0302612076,.0909245559,.174577005,-.0226035525,-.0200506227,.0136160248,.034039463,-.0855162462,-.199906518,.0658700302,-.0159188099,-.00081753617,-.0440171455,.076793044,-.102137164,-.0245445371,-.0670973149,-.00191185238,.0465548145,-.0986281524,.0668829601,-.15013633,.00728590336,-.0622017533,.0305094491,.0301637515,.327408926,-.00868998788,-.019617479,-.0972976808,.0930601676,-.0839370019,-.0610742144,.0785039848,-.18303816,.155809656,-.158749721,.0520328018,-.408886658,.110706859,-.0766488181,.0800993178,.0256983439,-.109205458,.0111423069,-.123643663,-.327528212,.149739583,-.259114583,-.107638889,-.211805556,0,0
-        """))
+        """)),
+        Route("-1.76679033060961553619031116522569115617583239376673477078414509502495411714840756","-0.03267912715676620535473378929407399786677420531718184941208764689762219717245785",.05,data("""
+          .235806612,.153582543,.0531195642,-.0713396549,.058289847,.129282761,-.0336812242,-.132404581,-.102783127,.040763349,.0777349843,-.107226542,-.0781201256,.0421876664,.208372329,.0375013312,-.099688036,.0000106496679,-.164170954,-.0999148027,-.0800343009,.0340149121,.126392259,-.0278807034,.111138073,.0102877064,-.0775620838,-.0176983491,-.053830004,-.0415867932,.00269330153,-.166027679,.0548797456,.0384452381,.00570463157,-.0591047617,.0789703859,-.106171427,-.13490358,.117295253,.0207713624,.171695354,.0661708991,.0735628287,.0293671926,.0218359629,.134937541,.0746877035,.112833659,-.0358317057,.00266927083,-.0533203125,.0546875,-.0598958333,.0708333333,.0208333333,0,0
+        """),1),
+        Route("0.347393688870951647147628843081058973190859333799896404465913942290647165519031989","0.735972594399322170854061519687181709885497404864294765921780090796716455225668656",.9,data("""
+          .00289590125,-.284413994,.0565005434,-.37531195,.218671014,-.0358289351,-.0839652244,.0133685195,.0282782051,-.393051844,-.0071076926,-.111081419,.176471793,.0780153157,-.0215589933,-.00921080812,.127528053,.0929802017,-.0131089059,.243841614,.128462086,.184066243,-.00563664184,.239196613,.121573532,.0135729023,-.0607450776,.0085832183,-.119293954,-.0313342536,.0123150328,.0493259712,.131853596,.0279411026,-.0451712343,-.143137846,.00529679206,-.0451027664,.00904100314,.0725112023,.105661358,-.0532437146,-.121375799,-.25928305,-.0710063934,-.0409310659,-.00138448079,-.027448527,.0889241536,.0804117839,.0113932292,.0099609375,.0578125,-.0203125,.0958333333,.0708333333,0,0
+        """),2)
     )
     data class Orbit(val xy:FloatArray,val size:Int)
     private val orbits=HashMap<Int,Orbit>()
@@ -34,8 +40,14 @@ object FractalRoutes {
         val two=BigDecimal(2);var x=BigDecimal.ZERO;var y=BigDecimal.ZERO
         val out=FloatArray((LIMIT+1)*2);var count=1
         for(i in 1..LIMIT){
-            val nx=x.multiply(x,mc).subtract(y.multiply(y,mc),mc).add(cr,mc)
-            y=x.multiply(y,mc).multiply(two,mc).add(ci,mc);x=nx
+            val xx=x.multiply(x,mc);val yy=y.multiply(y,mc)
+            val xy=x.multiply(y,mc)
+            val nx=if(r.family==2)x.multiply(xx.subtract(yy.multiply(BigDecimal(3),mc),mc),mc).add(cr,mc) else xx.subtract(yy,mc).add(cr,mc)
+            y=when(r.family){
+                1->xy.abs().multiply(two,mc).add(ci,mc)
+                2->y.multiply(xx.multiply(BigDecimal(3),mc).subtract(yy,mc),mc).add(ci,mc)
+                else->xy.multiply(two,mc).add(ci,mc)
+            };x=nx
             out[2*i]=x.toFloat();out[2*i+1]=y.toFloat();count=i+1
             if(hypot(out[2*i].toDouble(),out[2*i+1].toDouble())>16.0)break
         }
@@ -49,15 +61,15 @@ object FractalRoutes {
     }
     data class View(val route:Int,val depth:Double,val span:Double,val x:Double,val y:Double,val angle:Double,val mirror:Boolean,val iterations:Int)
     data class Shot(val current:View,val previous:View?,val mix:Double,val chapter:Long)
-    fun view(variant:Int,chapter:Long,depth:Double):View{
-        val ri=((variant%3+chapter%3)%3).toInt()
+    fun view(variant:Int,chapter:Long,depth:Double,version:Int=2):View{
+        val ri=if(version>=3&&variant>=3)variant else ((variant%3+chapter%3)%3).toInt()
         val r=routes[ri];val d=depth.coerceIn(0.0,CHAPTER_DEPTH)
         val span=BASE*10.0.pow(-d);val initialDepth=log10(BASE/r.initial)
         val m=if(d<initialDepth){
             // Opening: whole Mandelbrot, followed by an authored camera approach.
             // Move center in world units, then divide by CURRENT span.
             val u=smooth((d/initialDepth).coerceAtMost(1.0))
-            val startX=-.5-r.re.toDouble();val startY=-r.im.toDouble()
+            val startX=(if(r.family==2)0.0 else -.5)-r.re.toDouble();val startY=-r.im.toDouble()
             // The broad opening shifts toward the target before the field gets narrow.
             val f=1-smooth((d/.8).coerceAtMost(1.0))
             val ox=startX*f+r.offsets[0]*r.initial*u
@@ -73,13 +85,13 @@ object FractalRoutes {
         val level=((d-initialDepth)/log10(8.0)).coerceAtLeast(0.0)
         val iterations=(450+75*level).roundToInt().coerceIn(450,LIMIT)
         val angle=.13*sin(d*.54+ri*.8)*(1-exp(-d))
-        return View(ri,d,span,m.first,m.second,angle,variant>=3,iterations)
+        return View(ri,d,span,m.first,m.second,angle,version==2&&variant>=3,iterations)
     }
-    fun shot(variant:Int,seconds:Double,rate:Int):Shot{
+    fun shot(variant:Int,seconds:Double,rate:Int,version:Int=2):Shot{
         val t=travel(seconds,rate);val length=CHAPTER_DEPTH-OVERLAP
         val chapter=floor(t/length).toLong();val d=t-chapter*length
-        val current=view(variant,chapter,d)
-        val old=if(chapter>0&&d<OVERLAP)view(variant,chapter-1,length+d)else null
+        val current=view(variant,chapter,d,version)
+        val old=if(chapter>0&&d<OVERLAP)view(variant,chapter-1,length+d,version)else null
         return Shot(current,old,if(old==null)1.0 else smooth(d/OVERLAP),chapter)
     }
     /** Reference for tests, follows nonperiodic GPU orbit/rebasing. */
@@ -88,8 +100,20 @@ object FractalRoutes {
         var dx=0.0;var dy=0.0;var k=0
         for(i in 1..v.iterations){
             val x=o.xy[k*2].toDouble();val y=o.xy[k*2+1].toDouble()
-            val nx=2*(x*dx-y*dy)+dx*dx-dy*dy+cx
-            dy=2*(x*dy+y*dx)+2*dx*dy+cy;dx=nx;k++
+            val qx=2*(x*dx-y*dy)+dx*dx-dy*dy
+            val qy=x*dy+y*dx+dx*dy
+            val family=routes[v.route].family
+            val nx:Double;val ny:Double
+            if(family==2){
+                val ax=x*x-y*y;val ay=2*x*y;val bx=dx*dx-dy*dy;val by=2*dx*dy
+                nx=3*(ax*dx-ay*dy+x*bx-y*by)+bx*dx-by*dy
+                ny=3*(ax*dy+ay*dx+x*by+y*bx)+bx*dy+by*dx
+            }else{
+                nx=qx
+                val p=x*y
+                ny=2*if(family==1){if(p>=0){if(p+qy>=0)qy else -2*p-qy}else{if(p+qy>0)2*p+qy else -qy}}else qy
+            }
+            dx=nx+cx;dy=ny+cy;k++
             val zx=o.xy[k*2]+dx;val zy=o.xy[k*2+1]+dy
             if(zx*zx+zy*zy>256)return i
             if(k>=o.size-1||max(abs(zx),abs(zy))<max(abs(dx),abs(dy))){dx=zx;dy=zy;k=0}

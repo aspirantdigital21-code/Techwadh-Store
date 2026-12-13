@@ -13,12 +13,12 @@ import kotlin.math.*
  * New captures render at full requested export resolution. */
 class CinematicFractalPainter(private val preview:Boolean):AutoCloseable{
     private var program=0;private var vao=0
-    private val textures=IntArray(3)
-    private val sizes=IntArray(3)
+    private val textures=IntArray(5)
+    private val sizes=IntArray(5)
     private var fbo=0;private var colorTarget=0;private var targetW=0;private var targetH=0
     private var uOrbit=-1;private var uSize=-1;private var uLimit=-1;private var uSpan=-1;private var uOffset=-1
     private var uAspect=-1;private var uAngle=-1;private var uMirror=-1;private var uPhase=-1;private var uOpacity=-1
-    private var uStyle=-1;private var uA=-1;private var uB=-1;private var uBg=-1
+    private var uFamily=-1;private var uStyle=-1;private var uA=-1;private var uB=-1;private var uBg=-1
     private fun shader(kind:Int,src:String):Int{
         val s=G.glCreateShader(kind);G.glShaderSource(s,src);G.glCompileShader(s)
         val ok=IntArray(1);G.glGetShaderiv(s,G.GL_COMPILE_STATUS,ok,0)
@@ -34,7 +34,7 @@ class CinematicFractalPainter(private val preview:Boolean):AutoCloseable{
         fun loc(s:String)=G.glGetUniformLocation(program,s)
         uOrbit=loc("uOrbit");uSize=loc("uSize");uLimit=loc("uLimit");uSpan=loc("uSpan");uOffset=loc("uOffset")
         uAspect=loc("uAspect");uAngle=loc("uAngle");uMirror=loc("uMirror");uPhase=loc("uPhase");uOpacity=loc("uOpacity")
-        uStyle=loc("uStyle");uA=loc("uA");uB=loc("uB");uBg=loc("uBg")
+        uFamily=loc("uFamily");uStyle=loc("uStyle");uA=loc("uA");uB=loc("uB");uBg=loc("uBg")
         G.glGenVertexArrays(1,ok,0);vao=ok[0];check(vao!=0)
     }
     private fun orbitTexture(route:Int){
@@ -76,7 +76,7 @@ class CinematicFractalPainter(private val preview:Boolean):AutoCloseable{
     }
     private fun drawView(v:R.View,aspect:Float,phase:Float,alpha:Float,look:StudioLook){
         orbitTexture(v.route)
-        G.glUniform1i(uOrbit,0);G.glUniform1i(uSize,sizes[v.route]);G.glUniform1i(uLimit,v.iterations)
+        G.glUniform1i(uFamily,R.routes[v.route].family);G.glUniform1i(uOrbit,0);G.glUniform1i(uSize,sizes[v.route]);G.glUniform1i(uLimit,v.iterations)
         G.glUniform1f(uSpan,v.span.toFloat());G.glUniform2f(uOffset,v.x.toFloat(),v.y.toFloat())
         G.glUniform1f(uAspect,aspect);G.glUniform1f(uAngle,v.angle.toFloat());G.glUniform1f(uMirror,if(v.mirror)-1f else 1f)
         G.glUniform1f(uPhase,phase);G.glUniform1f(uOpacity,alpha);G.glUniform1i(uStyle,look.style)
@@ -84,7 +84,7 @@ class CinematicFractalPainter(private val preview:Boolean):AutoCloseable{
         G.glDrawArrays(G.GL_TRIANGLE_STRIP,0,4)
     }
     fun draw(f:FractalFrame,width:Int,height:Int,look:StudioLook){
-        val shot=R.shot(f.variant,f.seconds,f.rate)
+        val shot=R.shot(f.variant,f.seconds,f.rate,f.version)
         val bound=IntArray(1);G.glGetIntegerv(G.GL_FRAMEBUFFER_BINDING,bound,0)
         // Cap preview pixel work at the approximate reference-video resolution.
         // Export is not downscaled. On-device speed is measured separately.
@@ -131,7 +131,7 @@ class CinematicFractalPainter(private val preview:Boolean):AutoCloseable{
             precision highp float;
             precision highp int;
             uniform highp sampler2D uOrbit;
-            uniform int uSize,uLimit,uStyle;
+            uniform int uSize,uLimit,uStyle,uFamily;
             uniform float uSpan,uAspect,uAngle,uMirror,uPhase,uOpacity;
             uniform vec2 uOffset;
             uniform vec3 uA,uB,uBg;
@@ -161,13 +161,25 @@ class CinematicFractalPainter(private val preview:Boolean):AutoCloseable{
                 int k=0,count=0;bool escaped=false;
                 for(int i=0;i<2400;i++){
                     if(i>=uLimit)break;
-                    d=2.0*cmul(Z,d)+cmul(d,d)+dc;
+                    vec2 q;
+                    if(uFamily==2){
+                        vec2 dd=cmul(d,d);
+                        q=3.0*cmul(cmul(Z,Z),d)+3.0*cmul(Z,dd)+cmul(dd,d);
+                    }else{
+                        q=2.0*cmul(Z,d)+cmul(d,d);
+                        if(uFamily==1){
+                            float a=Z.x*Z.y,b=q.y*.5;
+                            q.y=2.0*(a>=0.0?(a+b>=0.0?b:-2.0*a-b):(a+b>0.0?2.0*a+b:-b));
+                        }
+                    }
+                    d=q+dc;
                     k++;Z=refAt(k);z=Z+d;count=i+1;
                     if(dot(z,z)>256.0){escaped=true;break;}
                     if(k>=uSize-1||sizeOf(z)<sizeOf(d)){d=z;k=0;Z=vec2(0.0);}
                 }
                 if(!escaped){frag=vec4(mix(uBg,uB,.12),uOpacity);return;}
-                float n=float(count)+1.0-log2(max(log2(length(z)),1.0));
+                float n=float(count)+1.0-log2(max(log2(length(z)),1.0))/(uFamily==2?1.5849625:1.0);
+                if(uFamily!=0)n=14.0*log(1.0+n)+.038*n;
                 frag=vec4(palette(n),uOpacity);
             }
         """.trimIndent()

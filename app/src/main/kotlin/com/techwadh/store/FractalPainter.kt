@@ -30,7 +30,7 @@ class FractalPainter(private val preview:Boolean=false):AutoCloseable {
     }
     private fun color(loc:Int,c:Int)=G.glUniform3f(loc,Color.red(c)/255f,Color.green(c)/255f,Color.blue(c)/255f)
     fun draw(f:FractalFrame,width:Int,height:Int,look:StudioLook){
-        if(f.version==2){
+        if(f.version>=2){
             val p=cinematic?:CinematicFractalPainter(preview).also{new->try{new.initialize();cinematic=new}catch(e:Exception){new.close();throw e}}
             p.draw(f,width,height,look);return
         }

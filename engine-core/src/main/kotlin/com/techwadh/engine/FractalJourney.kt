@@ -60,11 +60,11 @@ object FractalDesign {
     }
 }
 data class FractalFrame(val variant:Int,val rate:Int,val seconds:Double,val version:Int=1){
-    init{require(variant in FractalDesign.targets.indices&&rate in FractalDesign.rates.indices&&seconds.isFinite()&&seconds>=0&&version in 1..2)}
-    val depth get()=if(version==1)FractalDesign.depth(seconds,rate)else FractalRoutes.shot(variant,seconds,rate).current.depth
+    init{require(variant in FractalDesign.targets.indices&&rate in FractalDesign.rates.indices&&seconds.isFinite()&&seconds>=0&&version in 1..3)}
+    val depth get()=if(version==1)FractalDesign.depth(seconds,rate)else FractalRoutes.shot(variant,seconds,rate,version).current.depth
     val span get()=FractalDesign.span(depth)
     val phase get()=(seconds*.52)%1.0
-    val label get()=if(version==1)java.lang.String.format(java.util.Locale.US,"Zoom 10^%.1f× · %s",depth,FractalDesign.targets[variant].name) else java.lang.String.format(java.util.Locale.US,"Zoom 10^%.1f× · Journey %d",depth,FractalRoutes.shot(variant,seconds,rate).chapter+1)
+    val label get()=if(version==1)java.lang.String.format(java.util.Locale.US,"Zoom 10^%.1f× · %s",depth,FractalDesign.targets[variant].name) else java.lang.String.format(java.util.Locale.US,"Zoom 10^%.1f× · Journey %d",depth,FractalRoutes.shot(variant,seconds,rate,version).chapter+1)
 }
 class FractalJourney:Scene<FractalFrame>{
     override val descriptor=SceneDescriptor("fractal-studio","Infinite Fractal Studio",1)
@@ -73,6 +73,6 @@ class FractalJourney:Scene<FractalFrame>{
     private var seconds=0.0
     override fun reset(seed:Long){seconds=0.0}
     override fun step(tick:Long,dtSeconds:Double){seconds+=dtSeconds}
-    override fun snapshot()=FractalFrame(variant,rate,seconds,2)
+    override fun snapshot()=FractalFrame(variant,rate,seconds,3)
     override fun close(){}
 }

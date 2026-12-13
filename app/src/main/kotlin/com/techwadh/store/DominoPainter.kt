@@ -135,7 +135,7 @@ class DominoPainter:AutoCloseable{
     private val hsv=FloatArray(3)
     private fun color(i:Int,n:Int,look:StudioLook,d:DominoDesign):Int{
         if(d.palette==1)return mix(look.first,look.second,i.toDouble()/max(1,n-1))
-        hsv[0]=(i*29f+18f)%360f;hsv[1]=.78f;hsv[2]=.96f;return Color.HSVToColor(hsv)
+        Color.colorToHSV(look.first,hsv);hsv[0]=(i*29f+hsv[0])%360f;hsv[1]=.78f;hsv[2]=.96f;return Color.HSVToColor(hsv)
     }
     private fun studioColor(look:StudioLook):Int=when(look.backdrop){
         0->look.background

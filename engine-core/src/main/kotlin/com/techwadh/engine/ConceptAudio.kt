@@ -34,6 +34,8 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
     private val music=ArrayList<Pair<Int,Float>>()
     private data class StackCue(val start:Int,val kind:Int,val gain:Float)
     private val stackCues=ArrayList<StackCue>()
+    private val dominoCues=ArrayList<StackCue>()
+    private var dominoLastNs=-100_000_000L
     private var stackEvents:LongArray?=null
     private var stackLastNs=-100_000_000L
     private var kind=0
@@ -46,9 +48,16 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
         private set
     fun observe(frame:Any,ns:Long,frameGain:Float=gain){
         require(ns>=0&&ns>=previousNs);previousNs=ns
-        val next=when(frame){is SquareFrame->1;is ParticleFrame->2;is CubeFrame->3;is RailFrame->4;is FountainFrame->5;is FractalFrame->if(frame.version>=3)6 else 0;is StackFrame->7;else->0}
+        val next=when(frame){is SquareFrame->1;is ParticleFrame->2;is CubeFrame->3;is RailFrame->4;is FountainFrame->5;is FractalFrame->if(frame.version>=3)6 else 0;is StackFrame->7;is DominoFrame->8;else->0}
         if(kind!=next){stackEvents=null;lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1;kind=next}
         when(frame){
+            is DominoFrame->{
+                if(lastHits>=0&&frame.impacts>lastHits&&ns-dominoLastNs>=30_000_000L){
+                    dominoLastNs=ns;events++
+                    if(frameGain>0)dominoCues.add(StackCue((ns*sampleRate/1_000_000_000L).toInt(),frame.tone,frameGain))
+                }
+                lastHits=frame.impacts
+            }
             is StackFrame->{
                 val old=stackEvents
                 if(old!=null){
@@ -130,6 +139,12 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
         var sl=0;var sh=stackCues.size
         while(sl<sh){val m=(sl+sh)/2;if(stackCues[m].start<offset-sampleRate)sl=m+1 else sh=m}
         for(k in sl until stackCues.size){val q=stackCues[k];if(q.start>=offset+count)break;val end=q.start+(StackAudio.duration(q.kind)*sampleRate).toInt();for(i in maxOf(offset,q.start) until minOf(offset+count,end))mix[i-offset]+=(StackAudio.sample((i-q.start).toDouble()/sampleRate,q.kind)*q.gain).toInt()}
+        var dl=0;var dh=dominoCues.size
+        while(dl<dh){val m=(dl+dh)/2;if(dominoCues[m].start<offset-sampleRate/2)dl=m+1 else dh=m}
+        for(k in dl until dominoCues.size){val q=dominoCues[k];if(q.start>=offset+count)break
+            val end=q.start+(DominoAudio.DURATION*sampleRate).toInt()
+            for(i in maxOf(offset,q.start) until minOf(offset+count,end))mix[i-offset]+=(DominoAudio.sample((i-q.start).toDouble()/sampleRate,q.kind)*q.gain).toInt()
+        }
         return ShortArray(count){mix[it].coerceIn(-32767,32767).toShort()}
     }
     fun pcm():ShortArray{require(totalSamples<=30*sampleRate);return block(0,totalSamples)}

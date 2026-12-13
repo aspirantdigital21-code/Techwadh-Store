@@ -15,6 +15,7 @@ import com.techwadh.engine.ConceptAudio
 import com.techwadh.engine.RailwayAudio
 import com.techwadh.engine.FractalAudio
 import com.techwadh.engine.StackAudio
+import com.techwadh.engine.DominoAudio
 
 /** Original synthesized, event-driven SFX. No samples from reference clips. */
 class StudioSound(context:Context) {
@@ -25,6 +26,8 @@ class StudioSound(context:Context) {
     private val loaded=HashSet<Int>()
     private val ids=IntArray(3)
     private val stackIds=IntArray(6)
+    private val dominoIds=IntArray(5)
+    private var dominoLast=0L
     private var stackLast=0L
     private var focus=false
     private var requested=false
@@ -61,6 +64,7 @@ class StudioSound(context:Context) {
         if(!score.exists())score.writeBytes(pcmWav(FractalAudio.loop,FractalAudio.RATE))
         fractalId=pool.load(score.absolutePath,1)
         for(i in stackIds.indices){val cue=File(context.cacheDir,"stack-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(StackAudio.pcm(i),StackAudio.RATE));stackIds[i]=pool.load(cue.absolutePath,1)}
+        for(i in dominoIds.indices){val cue=File(context.cacheDir,"domino-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(DominoAudio.pcm(i),DominoAudio.RATE));dominoIds[i]=pool.load(cue.absolutePath,1)}
     }
     private fun stopFractal(){if(fractalStream!=0){pool.stop(fractalStream);fractalStream=0}}
     fun silenceFractal(){fractalWanted=false;handler.post{stopFractal()}}
@@ -111,6 +115,15 @@ class StudioSound(context:Context) {
         if(active&&enabled){
             if(!requested){focus=audio.requestAudioFocus(request)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;requested=focus}
         }else{if(requested)audio.abandonAudioFocusRequest(request);requested=false;focus=false;stopRail();stopFractal();pool.autoPause()}
+    }
+    fun domino(tone:Int){
+        if(!enabled||!active)return
+        handler.post{
+            val now=SystemClock.elapsedRealtime()
+            if(!enabled||!active||!focus||now-dominoLast<30)return@post
+            val id=dominoIds[tone.coerceIn(0,4)]
+            if(id in loaded){dominoLast=now;val g=volume.coerceIn(0f,1f);if(g>0f)pool.play(id,g,g,1,0,1f)}
+        }
     }
     fun stack(kind:Int){
         if(!enabled||!active)return

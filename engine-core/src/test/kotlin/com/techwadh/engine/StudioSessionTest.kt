@@ -5,7 +5,7 @@ import kotlin.math.hypot
 
 class StudioSessionTest {
     @Test fun switchResetAndPause(){
-        val s=StudioSession();assertEquals(6,s.descriptors.size)
+        val s=StudioSession();assertEquals(7,s.descriptors.size)
         s.advanceOffline(120);assertEquals(120L,s.tick)
         s.switchTo("multiplication-reactor");assertEquals(0L,s.tick)
         assertEquals(6,(s.snapshot() as ParticleFrame).count)

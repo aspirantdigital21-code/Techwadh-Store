@@ -5,6 +5,7 @@ import com.techwadh.engine.SquareFrame
 import com.techwadh.engine.FountainFrame
 import com.techwadh.engine.FractalFrame
 import com.techwadh.engine.StackFrame
+import com.techwadh.engine.DominoFrame
 import com.techwadh.engine.CubeFrame
 import com.techwadh.engine.RailFrame
 import com.techwadh.engine.ParticleFrame
@@ -16,6 +17,7 @@ import java.nio.ByteOrder
 /** One GL-context-owned painter shared by preview and independent export. */
 class ScenePainter(private val preview:Boolean=false):AutoCloseable {
     private var stack:StackPainter?=null
+    private var domino:DominoPainter?=null
     private var cube:CubePainter?=null
     private var railway:RailwayPainter?=null
     private var fountain:FountainPainter?=null
@@ -87,6 +89,10 @@ class ScenePainter(private val preview:Boolean=false):AutoCloseable {
             }
             G.glBindVertexArray(0)
         }
+        if(frame is DominoFrame){
+            val p=domino?:DominoPainter().also{new->try{new.initialize();domino=new}catch(e:Exception){new.close();throw e}}
+            p.draw(frame,width,height,look)
+        }
         if(frame is StackFrame){
             val p=stack?:StackPainter().also{new->try{new.initialize();stack=new}catch(e:Exception){new.close();throw e}}
             p.draw(frame,width,height,look)
@@ -113,7 +119,7 @@ class ScenePainter(private val preview:Boolean=false):AutoCloseable {
         }
     }
     override fun close(){
-        stack?.close();stack=null;cube?.close();cube=null;railway?.close();railway=null;fountain?.close();fountain=null;mechanicalFountain?.close();mechanicalFountain=null;fractal?.close();fractal=null
+        domino?.close();domino=null;stack?.close();stack=null;cube?.close();cube=null;railway?.close();railway=null;fountain?.close();fountain=null;mechanicalFountain?.close();mechanicalFountain=null;fractal?.close();fractal=null
         if(particleVbo!=0)G.glDeleteBuffers(1,intArrayOf(particleVbo),0)
         if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0)
         if(program!=0)G.glDeleteProgram(program)

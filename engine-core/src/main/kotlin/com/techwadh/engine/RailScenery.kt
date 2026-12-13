@@ -156,7 +156,7 @@ object RailScenery {
         }
         fun color(z:Double,x:Double,h:Double):C{
             val d=abs(x-RailRoutes.centerAtZ(route,z).x-1.8)
-            if(route==5)return if(abs(x-q.x-1.8)<10)col(63,68,75) else col(99,113,105)
+            if(route==5)return if(d<10.0)col(63,68,75) else col(99,113,105)
             if(route==6)return col(57,107,107).mix(col(142,177,151),.34+.19*sin(x*.18+z*.11))
             if(route==7&&h>35)return rock.mix(snow,smooth(35.0,55.0,h))
             if(route==2)return water.mix(col(77,177,202),.19+.12*sin(z*.11+x*.18))

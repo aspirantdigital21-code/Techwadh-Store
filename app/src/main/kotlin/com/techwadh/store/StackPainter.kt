@@ -248,12 +248,12 @@ class StackPainter:AutoCloseable{
             }else wedge(p,a,tilt,c)
         }
         val by=origin-f.depth
-        val ballColor=rgb(22,160,242)
+        val ballColor=if(f.geometry==1)rgb(22,160,242)else when(f.variant){0->rgb(22,160,242);1->rgb(255,173,40);2->rgb(118,232,145);3->rgb(232,84,164);else->rgb(148,120,255)}
         val squash=1.0-.28*exp(-f.bounceAge*22)
         // Contact patch is placed only on the surviving top face, not floating in space.
         if(f.status!=1&&f.cleared<=f.total){
             val y=origin-f.cleared*D.SPACE+.005
-            cylinders.add(V(0.0,y,D.TRACK),X*.32,Y*.012,Z*.32,rgb(29,104,155))
+            cylinders.add(V(0.0,y,D.TRACK),X*.32,Y*.012,Z*.32,mix(ballColor,rgb(14,23,35),.52))
         }
         if(f.bounceAge<.23&&f.status==0&&!f.smashing){
             val t=f.bounceAge/.23

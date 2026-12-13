@@ -49,6 +49,7 @@ class StackScenery:AutoCloseable{
     }
     fun draw(f:StackFrame,w:Int,h:Int,mode:Int){
         if(mode==0)return
+        val selected=if(mode==8)1+(f.level-1)%7 else mode.coerceIn(1,7)
         val bound=IntArray(1);G.glGetIntegerv(G.GL_FRAMEBUFFER_BINDING,bound,0)
         val scale=min(1.0,sqrt(420.0*746/(w.toDouble()*h.coerceAtLeast(1))))
         val rw=(w*scale).roundToInt().coerceAtLeast(1);val rh=(h*scale).roundToInt().coerceAtLeast(1)
@@ -57,13 +58,13 @@ class StackScenery:AutoCloseable{
         val stamp=(f.time*2).toInt();val heightStamp=(rise*32).toInt()
         target(rw,rh)
         G.glDisable(G.GL_DEPTH_TEST);G.glDisable(G.GL_BLEND)
-        if(mode!=lastMode||stamp!=lastTime||heightStamp!=lastHeight||ratio!=lastAspect){
+        if(selected!=lastMode||stamp!=lastTime||heightStamp!=lastHeight||ratio!=lastAspect){
             G.glBindFramebuffer(G.GL_FRAMEBUFFER,fbo);G.glViewport(0,0,rw,rh)
             G.glUseProgram(program);G.glBindVertexArray(vao)
             G.glUniform1f(aspect,ratio);G.glUniform1f(time,stamp*.5f)
-            G.glUniform1f(height,heightStamp/32f);G.glUniform1i(theme,mode)
+            G.glUniform1f(height,heightStamp/32f);G.glUniform1i(theme,selected)
             G.glDrawArrays(G.GL_TRIANGLE_STRIP,0,4);G.glBindVertexArray(0)
-            lastMode=mode;lastTime=stamp;lastHeight=heightStamp;lastAspect=ratio
+            lastMode=selected;lastTime=stamp;lastHeight=heightStamp;lastAspect=ratio
         }
         G.glBindFramebuffer(G.GL_READ_FRAMEBUFFER,fbo);G.glBindFramebuffer(G.GL_DRAW_FRAMEBUFFER,bound[0])
         G.glBlitFramebuffer(0,0,rw,rh,0,0,w,h,G.GL_COLOR_BUFFER_BIT,G.GL_LINEAR)
@@ -72,7 +73,7 @@ class StackScenery:AutoCloseable{
     }
     override fun close(){releaseTarget();if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0);if(program!=0)G.glDeleteProgram(program);vao=0;program=0}
     companion object{
-        val names=listOf("Solid studio","Alpine valley","Sunset canyon","Moonlit highlands","Tropical coastline","Neon metropolis","Desert dunes","Orbital horizon")
+        val names=listOf("Solid studio","Alpine valley","Sunset canyon","Moonlit highlands","Tropical coastline","Neon metropolis","Desert dunes","Orbital horizon","World tour · changes each level")
         private val VERTEX="""
             #version 300 es
             precision highp float;

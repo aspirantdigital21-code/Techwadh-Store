@@ -18,7 +18,8 @@ class StackSmashTest{
             repeat(120*45){a.step(it.toLong(),1.0/120);b.step(it.toLong(),1.0/120)}
             val f=a.snapshot();val g=b.snapshot()
             assertTrue("variant $v",f.events[5]>0);assertEquals(0L,f.events[4]);assertTrue(f.events[2]>0||v==4)
-            assertEquals(f.score,g.score);assertArrayEquals(f.debris,g.debris,0f);assertArrayEquals(f.events,g.events)
+            assertEquals(f.score,g.score);assertArrayEquals(f.debris,g.debris,0f);assertArrayEquals(f.rigid,g.rigid,0f);assertArrayEquals(f.events,g.events)
+            assertEquals(2,f.geometry);assertTrue(f.rigid.all{it.isFinite()})
             assertTrue(f.depth.isFinite());assertTrue(f.debris.size<=StackDesign.MAX_DEBRIS*7)
         }
     }

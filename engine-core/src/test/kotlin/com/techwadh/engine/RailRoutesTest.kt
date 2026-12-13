@@ -9,8 +9,33 @@ class RailRoutesTest{
             assertEquals(d,RailDesign.decode(d.encode()))
         }
     }
+    @Test fun worldPresetsAndLegacyPackedIds(){
+        assertEquals(6,RailWorlds.all.size)
+        assertEquals(6,RailWorlds.all.map{it.color}.toSet().size)
+        for(id in 1000 until 7750){
+            val d=RailDesign.decode(id);assertEquals(0,d.world)
+            val base=id-1000
+            assertEquals(base/90%5,d.route)
+            assertEquals(base/450%5,d.camera)
+            assertEquals(base/2250,d.engine)
+        }
+        for(w in RailWorlds.all){
+            val d=w.design
+            assertEquals(d,RailDesign.decode(d.encode()))
+            val session=StudioSession("helix-railway")
+            session.configureExport(w.wagonIndex,d.encode(),1.0)
+            session.advanceOffline(240)
+            val f=session.snapshot() as RailFrame
+            assertTrue(f.distance>0);assertEquals(d,f.design)
+            assertTrue(RailScenery.routeLandscape(d.route,d.environment).all{it.isFinite()})
+            session.close()
+        }
+        val r=6;val l=RailRoutes.length(r)
+        assertTrue(RailRoutes.point(r,0.0).y>0)
+        assertTrue(RailRoutes.point(r,l*.5).y<0)
+    }
     @Test fun longitudinalArcAndTwoLanes(){
-        for(r in 1..4){
+        for(r in 1..7){
             val len=RailRoutes.length(r)
             assertTrue(len>=180)
             for(i in -100..100){
@@ -31,7 +56,7 @@ class RailRoutesTest{
     }
     @Test fun landscapesAndCameras(){
         val hashes=HashSet<Int>()
-        for(r in 1..4){
+        for(r in 1..7){
             val mesh=RailScenery.routeLandscape(r,5)
             assertTrue(mesh.isNotEmpty()&&mesh.size%27==0&&mesh.all{it.isFinite()})
             assertTrue(hashes.add(mesh.contentHashCode()))

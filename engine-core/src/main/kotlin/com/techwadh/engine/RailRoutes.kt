@@ -71,7 +71,7 @@ object RailRoutes{
             6->{val marker=floor(f.distance/48)*48+24;val q=bogie(route,s+marker-f.distance)
                 RailCamera(q.center-q.right*7.0+up*2.6,q.center+q.forward*9.0+up*.9)}
             7->{val a=f.distance*.025;RailCamera(body.center+body.right*(cos(a)*13)+body.forward*(sin(a)*13)+up*7.0,body.center+up*.8)}
-            else->if(route==6){if(h.center.y<-.5)chase else hero}
+            else->if(route==6){if(h.center.y<-.5)RailCamera(lead.center-lead.right*9.0-lead.forward*4.0+up*1.5,lead.center+up*.8) else hero}
                 else when(floor(f.distance/35).toInt()%4){0->hero;1->chase;2->aerial;else->front}
         }
     }

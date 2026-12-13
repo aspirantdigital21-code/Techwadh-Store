@@ -208,7 +208,7 @@ class MainActivity : Activity() {
             getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("rail-world-v4",railWorld).putInt("variant-"+sceneId,variant).putInt("rail-body-length",railLength).putInt("rail-stock",railStock).putInt("rail-route-v3",railRoute).putInt("rail-camera-v3",railCamera).putInt("rail-engine-v3",railEngine).apply()
             applyLook(look.copy(first=w.color,second=w.accent,style=0))
             parameterBar?.progress=w.wagonIndex;parameterText?.text=capLabel(w.wagonIndex)
-            refreshDesign();val encoded=selectedVariant();send{it.setVariant(encoded);it.setDepth(w.wagonIndex);it.setPlaying(true)}
+            refreshDesign();val encoded=selectedVariant();send{it.setVariant(encoded);it.setDepth(w.wagonIndex)}
         }
     }
     private fun railSettings(){
@@ -224,8 +224,8 @@ class MainActivity : Activity() {
         val length=selector("Individual wagon body length",RailDesign.lengths,railLength)
         val stock=selector("Rolling stock",RailDesign.stocks,railStock)
         android.app.AlertDialog.Builder(this).setTitle("Railway Studio").setView(ScrollView(this).apply{addView(form)}).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->
-            railLength=length.selectedItemPosition;railStock=stock.selectedItemPosition
             if(railRoute!=route.selectedItemPosition||railEngine!=engine.selectedItemPosition||railStock!=stock.selectedItemPosition)railWorld=0
+            railLength=length.selectedItemPosition;railStock=stock.selectedItemPosition
             railRoute=route.selectedItemPosition;railCamera=camera.selectedItemPosition;railEngine=engine.selectedItemPosition
             getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("rail-body-length",railLength).putInt("rail-stock",railStock).putInt("rail-route-v3",railRoute).putInt("rail-camera-v3",railCamera).putInt("rail-engine-v3",railEngine).putInt("rail-world-v4",railWorld).apply()
             refreshDesign();val encoded=selectedVariant();send{it.setVariant(encoded)}

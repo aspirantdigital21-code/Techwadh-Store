@@ -362,7 +362,14 @@ class RailwayPainter:AutoCloseable {
         }
         checkNotNull(trackBoxes).upload(boxes,G.GL_STATIC_DRAW);checkNotNull(trackCylinders).upload(wheels,G.GL_STATIC_DRAW)
         releaseMesh(landscape);landscape=null;releaseMesh(cliff);cliff=null;cliffTurn=Long.MIN_VALUE
-        landscape=terrainMesh(RailScenery.routeLandscape(route,v));checkNotNull(glassStream).upload(glass,G.GL_STATIC_DRAW);builtVariant=key
+        landscape=terrainMesh(RailScenery.routeLandscape(route,v))
+        if(route==6){
+            for(tile in -2..2){
+                // A translucent sea surface over the descending route and marine terrain.
+                block(glass,V(0.0,0.0,(tile+.5)*RailRoutes.PERIOD_Z),184.0,.035,RailRoutes.PERIOD_Z,rgb(72,156,190))
+            }
+        }
+        checkNotNull(glassStream).upload(glass,G.GL_STATIC_DRAW);builtVariant=key
     }
     private fun rollingStock(f:RailFrame,look:StudioLook){
         boxes.clear();wheels.clear();coaches.clear();noses.clear()

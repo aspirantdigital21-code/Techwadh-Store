@@ -87,7 +87,7 @@ class RailwayPainter:AutoCloseable {
                 float fill=max(dot(n,normalize(vec3(0.65,0.4,-0.65))),0.0);
                 float spec=pow(max(dot(n,normalize(v+sun)),0.0),uStyle==2?64.0:28.0);
                 float rim=pow(1.0-max(dot(n,v),0.0),3.0);
-                vec3 c=vColor*(0.34+0.58*diffuse+0.13*fill)+vec3(spec*(uStyle==2?0.42:0.12)+rim*0.035);
+                vec3 c=vColor*(0.45+0.55*diffuse+0.16*fill)+vec3(spec*(uStyle==2?0.42:0.12)+rim*0.035);
                 if(uStyle==1)c=vColor*(0.56+0.44*diffuse);
                 if(uStyle==3)c=mix(c,vColor,0.27)+vColor*rim*0.13;
                 if(uStyle==4)c=vColor*(0.30+0.58*diffuse)+vec3(rim*0.12);
@@ -143,8 +143,9 @@ class RailwayPainter:AutoCloseable {
     private fun part(batch:Batch,p:RailPose,x:Double,y:Double,z:Double,sx:Double,sy:Double,sz:Double,c:Int){
         batch.add(p.center+p.right*x+p.up*y+p.forward*z,p.right*sx,p.up*sy,p.forward*sz,c)
     }
-    private fun terrainColor(v:Int)=when(v){0->rgb(91,119,103);1->rgb(164,99,65);2->rgb(111,153,176);3->rgb(46,54,84);else->rgb(106,112,124)}
-    private fun infrastructure(v:Int){
+    private fun terrainColor(v:Int)=when(v){0->rgb(91,119,103);1->rgb(164,99,65);2->rgb(111,153,176);3->rgb(46,54,84);4->rgb(106,112,124);5->rgb(87,145,82);6->rgb(151,177,157);7->rgb(197,130,68);8->rgb(44,118,67);else->rgb(163,112,62)}
+    private fun infrastructure(encoded:Int){
+        val upgraded=encoded>=100;val v=com.techwadh.engine.RailDesign.decode(encoded).environment
         val p=H.profiles[v];val base=terrainColor(v);val dark=mix(base,Color.BLACK,.45)
         val metal=rgb(180,192,199);val bed=rgb(61,71,81);val sleeper=if(v==3)rgb(79,104,143)else rgb(123,99,75)
         boxes.clear();wheels.clear()
@@ -164,6 +165,30 @@ class RailwayPainter:AutoCloseable {
                 val height=p.pitch*(.66+.23*cos(j*1.61))
                 val x=cos(a)*radius;val z=sin(a)*radius
                 block(wheels,V(x,y-p.pitch*.5,z),.70+.21*sin(j*2.3),height,.76+.18*cos(j*1.9),mix(base,dark,.20+.15*sin(j*3.2)))
+            }
+            if(upgraded){
+                val rock=mix(base,Color.BLACK,.22)
+                for(j in 0 until 24){
+                    val a=j*2*PI/24;val radial=V(cos(a),0.0,sin(a))
+                    val r=coreRadius*(.76+.10*sin(j*2.37+v))
+                    val h=p.pitch*(.35+.26*(1+sin(j*1.73+v)))
+                    val pos=radial*r+V(0.0,y-p.pitch*.5,0.0)
+                    block(wheels,pos,.9+.5*cos(j*1.43),h,1.0+.42*sin(j*1.9),rock)
+                    when(v){
+                        0,5,8,9->{
+                            val tree=radial*(coreRadius*.96)+V(0.0,y-p.pitch*.48,0.0)
+                            block(wheels,tree,.12,.7,.12,rgb(96,66,42))
+                            for(k in 0..2)block(wheels,tree+Y*(.24+k*.24),.72-k*.16,.27,.72-k*.16,if(v==9)rgb(212-k*25,120+k*15,42)else mix(base,rgb(21,91,44),.43))
+                            if(v==5&&j%6==0){val house=radial*(coreRadius*.65)+V(0.0,y-p.pitch*.21,0.0);block(boxes,house,.86,.64,.76,rgb(240,222,183));block(boxes,house+Y*.39,.99,.15,.89,rgb(151,57,47))}
+                            if(v==8&&j%8==0)block(boxes,radial*(coreRadius*.98)+V(0.0,y-p.pitch*.5,0.0),.30,p.pitch*.89,.30,rgb(103,193,223))
+                        }
+                        1,7->for(k in 0..2)block(wheels,pos+Y*(k*.38),1.1-k*.14,.32,1.1-k*.14,mix(base,rgb(239,179,107),k*.20))
+                        2->block(wheels,pos+Y*(h*.48),1.14,.21,1.05,rgb(235,246,250))
+                        3,4->{val b=radial*(coreRadius*.80)+V(0.0,y-p.pitch*.5,0.0);block(boxes,b,.62,h,.62,if(v==3)rgb(54,77,122)else rgb(115,138,155));for(k in 0..3)block(boxes,b+Y*((k-1.5)*h/4),.65,.06,.65,if(v==3)rgb(55,214,218)else rgb(226,201,130))}
+                        6->block(wheels,radial*(coreRadius*.90)+V(0.0,y-p.pitch*.75,0.0),1.05,.20,1.1,rgb(226,214,181))
+                    }
+                }
+                if(v==6)block(wheels,V(0.0,y-p.pitch*.92,0.0),coreRadius*1.95,.12,coreRadius*1.95,rgb(45,141,178))
             }
             val n=96
             for(i in 0 until n){
@@ -197,16 +222,60 @@ class RailwayPainter:AutoCloseable {
         }
         checkNotNull(trackBoxes).upload(boxes,G.GL_STATIC_DRAW)
         checkNotNull(trackCylinders).upload(wheels,G.GL_STATIC_DRAW)
-        builtVariant=v
+        builtVariant=encoded
     }
     private fun rollingStock(f:RailFrame,look:StudioLook){
         boxes.clear();wheels.clear()
         val p=f.profile;val chassis=rgb(43,49,58);val rim=rgb(137,149,160);val tire=rgb(28,34,43)
         for(i in 0..f.wagons){
-            val s=H.carDistance(f,i);val pose=H.car(p,s);val lead=i==0
+            val s=H.carDistance(f,i);val pose=H.car(p,s,f.bogieOffset);val lead=i==0
             val paint=if(lead)look.first else mix(look.first,look.second,(i%7)/6.0)
-            part(boxes,pose,0.0,.43,0.0,1.17,.16,H.CAR_LENGTH,chassis)
-            if(lead){
+            val length=f.bodyLength
+            part(boxes,pose,0.0,.43,0.0,1.17,.16,length,chassis)
+            if(f.upgraded){
+                val z=length*.5
+                if(lead){
+                    part(boxes,pose,0.0,.91,-length*.12,1.04,.82,length*.67,paint)
+                    part(boxes,pose,0.0,1.12,length*.29,1.12,1.13,length*.33,paint)
+                    part(boxes,pose,0.0,1.72,length*.26,1.16,.13,length*.43,mix(paint,rim,.35))
+                    part(boxes,pose,0.0,1.43,z-.13,.90,.30,.045,rgb(34,72,91))
+                    part(boxes,pose,0.0,1.43,z-.103,.046,.31,.03,rim)
+                    part(boxes,pose,0.0,.56,z-.04,1.12,.20,.12,rgb(234,185,57))
+                    for(side in listOf(-1.0,1.0)){
+                        part(boxes,pose,side*.568,1.40,length*.29,.025,.31,length*.23,rgb(35,71,89))
+                        part(boxes,pose,side*.34,.88,z-.10,.17,.16,.055,rgb(255,236,169))
+                        for(k in 0..7)part(boxes,pose,side*.53,.96,-length*.36+k*length*.058,.035,.27,.055,chassis)
+                        part(boxes,pose,side*.57,.61,0.0,.045,.09,length*.85,rim)
+                    }
+                    part(boxes,pose,0.0,1.39,-length*.18,.69,.14,length*.35,chassis)
+                }else when(f.design.stock){
+                    1->{
+                        part(boxes,pose,0.0,1.02,0.0,1.10,1.00,length*.94,paint)
+                        part(boxes,pose,0.0,1.52,0.0,1.12,.09,length*.96,mix(paint,Color.WHITE,.34))
+                        for(side in listOf(-1.0,1.0)){
+                            for(k in 0..5)part(boxes,pose,side*.557,1.18,-length*.34+k*length*.12,.026,.30,length*.086,rgb(30,67,90))
+                            for(end in listOf(-1.0,1.0))part(boxes,pose,side*.56,.97,end*length*.41,.028,.76,length*.09,mix(paint,rim,.44))
+                            part(boxes,pose,side*.56,.80,0.0,.035,.065,length*.92,rgb(229,231,216))
+                        }
+                    }
+                    2->{
+                        wheels.add(pose.center+pose.up*1.01,pose.right*1.06,pose.forward*(length*.90),pose.up*1.06,mix(paint,rim,.24))
+                        for(end in listOf(-1.0,1.0))part(boxes,pose,0.0,.60,end*length*.27,1.06,.25,.18,chassis)
+                        for(k in 0..6)part(boxes,pose,.55,.65+k*.11,length*.26,.055,.033,.21,rim)
+                        part(boxes,pose,0.0,1.59,0.0,.26,.14,.32,chassis)
+                    }
+                    else->{
+                        val h=.89
+                        part(boxes,pose,0.0,.53+h/2,0.0,1.08,h,length*.94,paint)
+                        part(boxes,pose,0.0,.53+h,0.0,1.12,.055,length*.96,mix(paint,Color.WHITE,.24))
+                        for(side in listOf(-1.0,1.0)){
+                            for(k in 0..15)part(boxes,pose,side*.555,.53+h/2,-length*.43+k*length*.057,.038,h*.86,.038,mix(paint,Color.WHITE,.20))
+                            for(end in listOf(-1.0,1.0))part(boxes,pose,side*.56,.96,end*length*.45,.055,.86,.07,rim)
+                            part(boxes,pose,side*.56,.79,length*.29,.025,.12,.31,mix(paint,Color.WHITE,.58))
+                        }
+                    }
+                }
+            }else if(lead){
                 // Original electric freight locomotive, cab and stepped long hood.
                 part(boxes,pose,0.0,.82,-.22,1.02,.64,1.07,paint)
                 part(boxes,pose,0.0,1.05,.46,1.12,.91,.62,paint)
@@ -231,11 +300,12 @@ class RailwayPainter:AutoCloseable {
                     part(boxes,pose,side*.555,.76,0.0,.025,.085,.31,mix(paint,Color.WHITE,.58))
                 }
             }
-            for(b in listOf(-H.BOGIE_OFFSET,H.BOGIE_OFFSET)){
-                val bog=H.bogie(p,s+b)
+            for(b in listOf(-f.bogieOffset,f.bogieOffset)){
+                for(axle in if(f.upgraded)listOf(-.16,.16) else listOf(0.0)){
+                val bog=H.bogie(p,s+b+axle)
                 part(boxes,bog,0.0,.27,0.0,1.02,.12,.33,chassis)
                 part(boxes,bog,0.0,H.WHEEL_RADIUS,0.0,.96,.07,.07,rim)
-                val theta=(f.distance-i*H.CAR_SPACING+b)/H.WHEEL_RADIUS
+                val theta=(f.distance-i*f.spacing+b+axle)/H.WHEEL_RADIUS
                 // Cylinder axis is the rail lateral direction; wheel spokes rotate with travelled distance.
                 val wx=bog.forward*cos(theta)+bog.up*sin(theta)
                 val wz=wx.cross(bog.right).unit()
@@ -246,10 +316,11 @@ class RailwayPainter:AutoCloseable {
                     boxes.add(center+bog.right*(side*.079),wx*.28,bog.right*.025,wz*.045,chassis)
                 }
             }
+            }
             if(i<f.wagons){
-                val behind=H.car(p,s-H.CAR_SPACING)
-                val a=pose.center+pose.up*.35-pose.forward*(H.CAR_LENGTH/2)
-                val b=behind.center+behind.up*.35+behind.forward*(H.CAR_LENGTH/2)
+                val behind=H.car(p,s-f.spacing,f.bogieOffset)
+                val a=pose.center+pose.up*.35-pose.forward*(length/2)
+                val b=behind.center+behind.up*.35+behind.forward*(length/2)
                 beam(boxes,a,b,.115,.095,rim,.04)
             }
         }
@@ -265,7 +336,8 @@ class RailwayPainter:AutoCloseable {
     }
     fun draw(frame:RailFrame,width:Int,height:Int,look:StudioLook){
         check(program!=0)
-        if(builtVariant!=frame.variant)infrastructure(frame.variant)
+        val terrainKey=if(frame.upgraded)100+frame.design.environment else frame.variant
+        if(builtVariant!=terrainKey)infrastructure(terrainKey)
         rollingStock(frame,look)
         val aspect=width.toDouble()/height.coerceAtLeast(1)
         val camera=H.camera(frame,aspect);val e=camera.eye;val t=camera.target
@@ -275,7 +347,9 @@ class RailwayPainter:AutoCloseable {
         G.glEnable(G.GL_DEPTH_TEST);G.glDepthMask(true);G.glClearDepthf(1f);G.glClear(G.GL_DEPTH_BUFFER_BIT)
         G.glDisable(G.GL_CULL_FACE);G.glUseProgram(program)
         G.glUniformMatrix4fv(vpLoc,1,false,vp,0);G.glUniform3f(eyeLoc,e.x.toFloat(),e.y.toFloat(),e.z.toFloat())
-        G.glUniform3f(fogLoc,Color.red(look.background)/255f,Color.green(look.background)/255f,Color.blue(look.background)/255f)
+        val sky=if(frame.upgraded&&look.background==StudioLook().background)when(frame.design.environment){0,5,9->rgb(158,195,219);1,7->rgb(233,188,139);2->rgb(190,221,235);3->rgb(21,32,67);4->rgb(162,177,199);6->rgb(116,196,220);else->rgb(151,207,183)}else look.background
+        if(frame.upgraded&&look.background==StudioLook().background){G.glClearColor(Color.red(sky)/255f,Color.green(sky)/255f,Color.blue(sky)/255f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}
+        G.glUniform3f(fogLoc,Color.red(sky)/255f,Color.green(sky)/255f,Color.blue(sky)/255f)
         G.glUniform1i(styleLoc,look.style)
         draw(checkNotNull(cylinder),checkNotNull(trackCylinders));draw(checkNotNull(box),checkNotNull(trackBoxes))
         draw(checkNotNull(box),checkNotNull(trainBoxes));draw(checkNotNull(cylinder),checkNotNull(trainCylinders))

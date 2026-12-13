@@ -12,6 +12,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import com.techwadh.engine.ConceptAudio
+import com.techwadh.engine.RailwayAudio
 
 /** Original synthesized, event-driven SFX. No samples from reference clips. */
 class StudioSound(context:Context) {
@@ -24,6 +25,10 @@ class StudioSound(context:Context) {
     private var focus=false
     private var requested=false
     private var last=0L
+    private var railId=0
+    private var railStream=0
+    private var railLast=0L
+    @Volatile private var railSpeed=0.0
     @Volatile var volume=0.90f
     @Volatile var enabled=true
     @Volatile var active=false
@@ -32,7 +37,7 @@ class StudioSound(context:Context) {
         .setOnAudioFocusChangeListener({change->
             focus=change==AudioManager.AUDIOFOCUS_GAIN
             if(change==AudioManager.AUDIOFOCUS_LOSS)requested=false
-            if(!focus)pool.autoPause()
+            if(!focus){stopRail();pool.autoPause()}
         },handler).build()
     init{
         pool.setOnLoadCompleteListener{_,id,status->if(status==0)loaded.add(id)}
@@ -41,11 +46,40 @@ class StudioSound(context:Context) {
             if(!f.exists())f.writeBytes(wav(i==1))
             ids[i]=pool.load(f.absolutePath,1)
         }
+        val f=File(context.cacheDir,"railway-original-v1.wav")
+        if(!f.exists())f.writeBytes(railWav())
+        railId=pool.load(f.absolutePath,1)
+    }
+    private fun stopRail(){if(railStream!=0){pool.stop(railStream);railStream=0}}
+    fun rail(speed:Double){
+        railSpeed=speed
+        val now=SystemClock.elapsedRealtime()
+        if(now-railLast<100)return
+        railLast=now
+        handler.post{updateRail()}
+    }
+    fun silenceRail(){railSpeed=0.0;handler.post{stopRail()}}
+    private fun updateRail(){
+        val speed=railSpeed
+        if(!active||!enabled||!focus||speed<=.05){stopRail();return}
+        if(railId !in loaded)return
+        val gain=(volume*RailwayAudio.gain(speed)).toFloat().coerceIn(0f,1f)
+        val rate=RailwayAudio.rate(speed).toFloat()
+        if(railStream==0)railStream=pool.play(railId,gain,gain,1,-1,rate)
+        else{pool.setRate(railStream,rate);pool.setVolume(railStream,gain,gain)}
+    }
+    private fun railWav():ByteArray{
+        val samples=RailwayAudio.loop;val hz=RailwayAudio.RATE;val n=samples.size
+        val b=ByteBuffer.allocate(44+n*2).order(ByteOrder.LITTLE_ENDIAN)
+        fun tag(s:String){b.put(s.toByteArray(Charsets.US_ASCII))}
+        tag("RIFF");b.putInt(36+n*2);tag("WAVE");tag("fmt ");b.putInt(16);b.putShort(1);b.putShort(1);b.putInt(hz);b.putInt(hz*2);b.putShort(2);b.putShort(16);tag("data");b.putInt(n*2)
+        for(x in samples)b.putShort(x)
+        return b.array()
     }
     private fun reconcile(){
         if(active&&enabled){
             if(!requested){focus=audio.requestAudioFocus(request)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;requested=focus}
-        }else{if(requested)audio.abandonAudioFocusRequest(request);requested=false;focus=false;pool.autoPause()}
+        }else{if(requested)audio.abandonAudioFocusRequest(request);requested=false;focus=false;stopRail();pool.autoPause()}
     }
     fun event(index:Int,impact:Boolean){
         if(!enabled||!active)return

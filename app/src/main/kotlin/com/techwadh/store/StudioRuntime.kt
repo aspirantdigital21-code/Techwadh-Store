@@ -14,7 +14,7 @@ object StudioRuntime {
     private var lastDepth=-1
     private var lastHits=-1L
     private var lastRolls=-1L;private var lastFits=-1L
-    private fun clearEvents(){lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1}
+    private fun clearEvents(){sound?.silenceRail();lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1}
     private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum","helix-railway"->2;else->3}
     private var parameter=4
     data class State(val id:String,val playing:Boolean,val speed:Double,val parameter:Int)
@@ -31,7 +31,7 @@ object StudioRuntime {
     @Synchronized fun setVolume(value:Float){sound?.volume=value.coerceIn(0f,1f);LiveCapture.setGain(value)}
     @Synchronized fun variant(value:Int){session?.variant(value);clearEvents()}
     private fun updateAudio(){sound?.active=!exporting&&(visible||background)}
-    @Synchronized fun play(value:Boolean){session?.playing=value}
+    @Synchronized fun play(value:Boolean){session?.playing=value;if(!value)sound?.silenceRail()}
     @Synchronized fun speed(value:Double){session?.speed=value}
     @Synchronized fun parameter(value:Int){session?.parameter(value);parameter=value;clearEvents()}
     @Synchronized fun reset(){session?.reset();clearEvents()}
@@ -45,7 +45,7 @@ object StudioRuntime {
             when(f){
                 is SquareFrame->{if(lastDepth>=0&&f.depth!=lastDepth)sound?.event(f.depth,false);lastDepth=f.depth}
                 is ParticleFrame->{if(lastHits>=0&&f.hits>lastHits)sound?.event((f.hits-lastHits).coerceAtMost(4).toInt(),true);lastHits=f.hits}
-                is RailFrame->{if(lastHits>=0&&f.joints>lastHits)sound?.event(2,true);lastHits=f.joints}
+                is RailFrame->{if(f.upgraded)sound?.rail(f.velocity*s.speed) else if(lastHits>=0&&f.joints>lastHits)sound?.event(2,true);lastHits=f.joints}
                 is CubeFrame->{if(lastFits>=0&&f.fits>lastFits)sound?.event(1,false)else if(lastRolls>=0&&f.rolls>lastRolls)sound?.event(1,true);lastRolls=f.rolls;lastFits=f.fits}
             }
         }

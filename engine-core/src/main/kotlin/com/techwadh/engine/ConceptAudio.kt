@@ -19,6 +19,12 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
     val totalSamples=seconds*sampleRate
     private data class Cue(val start:Int,val index:Int,val impact:Boolean,val gain:Float)
     private val cues=ArrayList<Cue>()
+    private data class RailCue(val start:Int,val phase:Double,val rate:Double,val gain:Double)
+    private val railway=ArrayList<RailCue>()
+    private var railPhase=0.0
+    private var lastRailRate=1.0
+    private var railDistance=-1.0
+    private var railSample=-1
     private var kind=0
     private var lastNs=-85_000_000L
     private var lastDepth=-1
@@ -34,7 +40,18 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
         when(frame){
             is SquareFrame->{if(lastDepth>=0&&frame.depth!=lastDepth)event(ns,frame.depth,false,frameGain);lastDepth=frame.depth}
             is ParticleFrame->{if(lastHits>=0&&frame.hits>lastHits)event(ns,(frame.hits-lastHits).coerceAtMost(4).toInt(),true,frameGain);lastHits=frame.hits}
-            is RailFrame->{if(lastHits>=0&&frame.joints>lastHits)event(ns,2,true,frameGain);lastHits=frame.joints}
+            is RailFrame->{
+                if(!frame.upgraded){if(lastHits>=0&&frame.joints>lastHits)event(ns,2,true,frameGain)}
+                else{
+                    val start=(ns*sampleRate/1_000_000_000L).toInt()
+                    if(railSample>=0)railPhase+=(start-railSample).toDouble()/sampleRate*lastRailRate
+                    val speed=if(railSample>=0&&start>railSample&&frame.distance>=railDistance)(frame.distance-railDistance)*sampleRate/(start-railSample) else frame.velocity
+                    lastRailRate=RailwayAudio.rate(speed);railSample=start;railDistance=frame.distance
+                    railway.add(RailCue(start,railPhase,lastRailRate,RailwayAudio.gain(speed)*frameGain))
+                    if(lastHits>=0&&frame.joints>lastHits)events++
+                }
+                lastHits=frame.joints
+            }
             is CubeFrame->{if(lastFits>=0&&frame.fits>lastFits)event(ns,1,false,frameGain)else if(lastRolls>=0&&frame.rolls>lastRolls)event(ns,1,true,frameGain);lastRolls=frame.rolls;lastFits=frame.fits}
         }
     }
@@ -56,6 +73,22 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
             val end=e.start+ceil(ConceptAudio.duration(e.impact)*sampleRate/rate).toInt()
             for(i in maxOf(offset,e.start) until minOf(offset+count,end)){
                 mix[i-offset]+=(ConceptAudio.sample((i-e.start).toDouble()*rate/sampleRate,e.impact)*e.gain).toInt()
+            }
+        }
+        if(railway.isNotEmpty()){
+            var a=0;var b=railway.size
+            while(a<b){val m=(a+b)/2;if(railway[m].start<=offset)a=m+1 else b=m}
+            var k=(a-1).coerceAtLeast(0)
+            for(i in offset until offset+count){
+                while(k+1<railway.size&&railway[k+1].start<=i)k++
+                val q=railway[k]
+                if(i>=q.start){
+                    val next=railway.getOrNull(k+1)
+                    val u=if(next!=null&&next.start>q.start)(i-q.start).toDouble()/(next.start-q.start) else 0.0
+                    val g=q.gain+((next?.gain?:q.gain)-q.gain)*u
+                    val fade=min(1.0,min(i.toDouble()/960,(totalSamples-1-i).toDouble()/960).coerceAtLeast(0.0))
+                    mix[i-offset]+=(RailwayAudio.sample(q.phase+(i-q.start).toDouble()/sampleRate*q.rate)*g*fade).toInt()
+                }
             }
         }
         return ShortArray(count){mix[it].coerceIn(-32767,32767).toShort()}

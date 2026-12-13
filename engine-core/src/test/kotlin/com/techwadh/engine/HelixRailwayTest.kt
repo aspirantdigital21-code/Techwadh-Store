@@ -59,6 +59,14 @@ class HelixRailwayTest{
             s.close()
         }
     }
+    @Test fun dedicatedRailAudio(){
+        val s=StudioSession("helix-railway");s.configureExport(2,RailDesign().encode(),1.0)
+        val a=ConceptAudioTimeline(3,.8f);val b=ConceptAudioTimeline(3,0f)
+        repeat(90){i->s.advanceOffline(4);a.observe(s.snapshot(),i*1_000_000_000L/30);b.observe(s.snapshot(),i*1_000_000_000L/30)}
+        val pcm=a.pcm();assertTrue(pcm.any{it!=0.toShort()});assertTrue(b.pcm().all{it==0.toShort()})
+        assertArrayEquals(pcm.copyOfRange(10000,14000),a.block(10000,4000))
+        s.close()
+    }
     @Test fun sessionAndAudio(){
         val s=StudioSession("helix-railway");s.configureExport(4,2,1.0)
         val audio=ConceptAudioTimeline(10,.7f)

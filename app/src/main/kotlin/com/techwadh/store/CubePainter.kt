@@ -7,6 +7,7 @@ import com.techwadh.engine.CubeContinuum
 import com.techwadh.engine.CubeFrame
 import com.techwadh.engine.NestedCube
 import com.techwadh.engine.NestedCinema
+import com.techwadh.engine.ViewerCinema
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.*
@@ -79,7 +80,7 @@ class CubePainter:AutoCloseable{
     }
     fun draw(f:CubeFrame,w:Int,h:Int,look:StudioLook){
         check(program!=0)
-        if(f.trackW==0&&f.trackD==-1){drawCinema(f,w,h,look);return}
+        if(f.trackW==0&&f.trackD in -2..-1){drawCinema(f,w,h,look);return}
         if(f.trackW==0&&f.trackD==0){drawNested(f,w,h,look);return}
         val t=com.techwadh.engine.CubeTrack("",f.trackW,f.trackD);val cx=t.w/2f;val cz=t.d/2f
         val aspect=w.toFloat()/h.coerceAtLeast(1)
@@ -164,7 +165,9 @@ class CubePainter:AutoCloseable{
         G.glDisable(G.GL_CULL_FACE);G.glUseProgram(program);G.glBindVertexArray(vao)
         G.glUniformMatrix4fv(vpLoc,1,false,vp,0);G.glUniform3f(eyeLoc,eye.x.toFloat(),eye.y.toFloat(),eye.z.toFloat());G.glUniform1i(styleLoc,look.style)
         G.glUniform3f(ballLoc,10000f,0f,10000f)
-        val active=if(f.phase=="Zoom")NestedCinema.next(f,f.local.toDouble()) else NestedCinema.active(f)
+        val viewer=f.trackD==-2
+        val successor=if(viewer)ViewerCinema.successor(f) else NestedCinema.next(f,f.local.toDouble())
+        val active=if(f.phase=="Zoom")successor else NestedCinema.active(f)
         fun contact(){
             val a=active.center
             G.glUniform4f(contactLoc,a.x.toFloat(),a.z.toFloat(),active.size.toFloat(),if(f.phase=="Fitted")0f else 0.42f)
@@ -176,10 +179,10 @@ class CubePainter:AutoCloseable{
         }
         if(f.phase!="Zoom")G.glUniform4f(contactLoc,0f,0f,1f,0f)
         shell(f.x,f.y,f.z,1f,f.axisZ,f.degrees,nestedColor(f.stage,f.variant,look),gridCount(f.variant),f.axisX,true)
-        if(f.phase=="Zoom"){
+        if(viewer||f.phase=="Zoom"){
             G.glUniform4f(contactLoc,0f,0f,1f,0f)
-            val a=active.center
-            shell(a.x.toFloat(),a.y.toFloat(),a.z.toFloat(),active.size.toFloat(),active.axisZ,active.angle,nestedColor(f.stage+1,f.variant,look),gridCount(f.variant),active.axisX,true)
+            val a=successor.center
+            shell(a.x.toFloat(),a.y.toFloat(),a.z.toFloat(),successor.size.toFloat(),successor.axisZ,successor.angle,nestedColor(f.stage+1,f.variant,look),gridCount(f.variant),successor.axisX,true)
         }
         G.glUniform4f(contactLoc,0f,0f,1f,0f)
         G.glBindVertexArray(0);G.glDisable(G.GL_DEPTH_TEST)

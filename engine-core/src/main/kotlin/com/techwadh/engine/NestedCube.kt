@@ -31,17 +31,19 @@ object NestedCube {
         val stage=floor(time/duration).toLong()
         val local=(time-stage*duration).coerceAtLeast(0.0)
         val dir=NestedCinema.direction(variant,stage)
-        val base=stage*ROLLS_PER_STAGE
+        val base=stage*(ROLLS_PER_STAGE+ViewerCinema.PRE_ROLLS)
         var p=Pose(0f,0.5f,1f,0f,MAIN_ROLLS)
         var phase="Rolling";var zoom=0f;var fits=stage;var rolls=base
         when {
-            local<APPROACH->{p=pose(3,MAIN_ROLLS,local/APPROACH,1);rolls+=p.completed}
-            local<APPROACH+SEAT->{phase="Fit";p=p.copy(y=(0.5-smooth((local-APPROACH)/SEAT)).toFloat());rolls+=MAIN_ROLLS}
+            local<APPROACH->{zoom=(local/APPROACH).toFloat();p=pose(3,MAIN_ROLLS,local/APPROACH,1);rolls+=p.completed}
+            local<APPROACH+SEAT->{phase="Fit";zoom=((local-APPROACH)/SEAT).toFloat();p=p.copy(y=(0.5-smooth((local-APPROACH)/SEAT)).toFloat());rolls+=MAIN_ROLLS}
             local<APPROACH+SEAT+dwell->{phase="Fitted";p=p.copy(y=-0.5f);fits++;rolls+=MAIN_ROLLS;zoom=((local-APPROACH-SEAT)/dwell).coerceIn(0.0,1.0).toFloat()}
             else->{phase="Zoom";p=p.copy(y=-0.5f);fits++;zoom=((local-APPROACH-SEAT-dwell)/ZOOM).coerceIn(0.0,1.0).toFloat();rolls+=MAIN_ROLLS+pose(7,LEAD_ROLLS,zoom.toDouble(),1).completed}
         }
-        // trackW=0, trackD=-1 identifies cinematic nested frames. Zero/zero is legacy Build-13.
+        // trackD=-2 identifies viewer-space cinema; -1 and 0 retain earlier recorded shots.
         // Existing recorded orbit frames retain positive dimensions and old rendering.
-        return CubeFrame(p.x*dir.x,p.y,p.x*dir.z,-dir.z.toFloat(),dir.x.toFloat(),p.degrees,variant,rolls,fits,phase,0,0,stage,0,-1,zoom,false)
+        val f=CubeFrame(p.x*dir.x,p.y,p.x*dir.z,-dir.z.toFloat(),dir.x.toFloat(),p.degrees,variant,rolls,fits,phase,0,0,stage,0,-2,zoom,false)
+        val lead=if(phase=="Zoom")ViewerCinema.PRE_ROLLS else floor(ViewerCinema.preProgress(ViewerCinema.phase(f))*ViewerCinema.PRE_ROLLS).toInt()
+        return f.copy(rolls=f.rolls+lead)
     }
 }

@@ -66,6 +66,7 @@ object NestedCinema {
     fun active(f:CubeFrame)=Incoming(V(f.x.toDouble(),f.y.toDouble(),f.z.toDouble()),f.axisX,f.axisZ,f.degrees,1.0)
     fun next(f:CubeFrame,p:Double)=incoming(f.variant,f.stage+1,7,NestedCube.LEAD_ROLLS,p,NestedCube.RATIO.toDouble())
     fun camera(f:CubeFrame,aspect:Double):Camera{
+        if(f.trackD==-2)return ViewerCinema.camera(f,aspect)
         require(aspect>0.0)
         val a=azimuth(f.variant,f.stage);val b=azimuth(f.variant,f.stage+1)
         val current=fit(active(f),1.0,a,1.0,aspect)

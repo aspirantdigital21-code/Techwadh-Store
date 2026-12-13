@@ -472,7 +472,7 @@ class MainActivity : Activity() {
         header.addView(ImageView(this).apply{setImageResource(R.drawable.studio_icon);contentDescription="TechWadh Studio"},LinearLayout.LayoutParams(dp(44),dp(44)))
         val heading=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
         heading.addView(label("TECHWADH  /  STUDIO",13f,accent,true));val sceneTitle=label(sceneNames[sceneIndex()],21f,ink,true);heading.addView(sceneTitle)
-        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B28",12f,muted,true));root.addView(header)
+        header.addView(heading,LinearLayout.LayoutParams(0,-2,1f));header.addView(label("B29",12f,muted,true));root.addView(header)
         val info=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(8),0,dp(5))}
         state=label("1 tile  ·  Level 0",17f,ink,true);info.addView(state,LinearLayout.LayoutParams(0,-2,1f))
         val category=label(sceneCategories[sceneIndex()],10f,accent,true);info.addView(category);root.addView(info)

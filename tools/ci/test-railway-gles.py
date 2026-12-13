@@ -37,7 +37,7 @@ getstr=bind(G,"glGetString",C.c_char_p,U)
 print("GLES:",getstr(0x1F02),"Renderer:",getstr(0x1F01),flush=True)
 assert b"OpenGL ES 3" in getstr(0x1F02)
 source=pathlib.Path("app/src/main/kotlin/com/techwadh/store/RailwayPainter.kt").read_text()
-shaders=re.findall(r'"""(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
+shaders=re.findall(r'"""\s*(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
 assert len(shaders)==2, "Expected exact vertex and fragment shader source"
 def compile_shader(kind,src):
     shader=bind(G,"glCreateShader",U,U)(kind)
@@ -96,7 +96,7 @@ assert pixels[0]!=pixels[1],pixels
 print("PASS: both railway shader branches linked and rendered",pixels)
 # Test the exact new fountain shaders with constant instance attributes.
 source=pathlib.Path("app/src/main/kotlin/com/techwadh/store/FountainPainter.kt").read_text()
-shaders=re.findall(r'"""(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
+shaders=re.findall(r'"""\s*(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
 assert len(shaders)==2
 vs=compile_shader(0x8B31,shaders[0]);fs=compile_shader(0x8B30,shaders[1])
 prog=bind(G,"glCreateProgram",U)()

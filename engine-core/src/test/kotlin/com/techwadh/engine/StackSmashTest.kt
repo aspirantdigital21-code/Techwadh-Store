@@ -1,0 +1,29 @@
+package com.techwadh.engine
+import org.junit.Assert.*
+import org.junit.Test
+class StackSmashTest{
+    @Test fun manualAndHazardRules(){
+        val s=StackSmash();s.reset(0)
+        repeat(240){s.step(it.toLong(),1.0/120)}
+        assertEquals(0,s.snapshot().cleared);assertTrue(s.snapshot().events[0]>0)
+        s.input(true)
+        repeat(1200){s.step(it.toLong(),1.0/120)}
+        val f=s.snapshot();assertTrue(f.cleared>0||f.status==1)
+        if(f.status==1){s.input(false);s.input(true);assertEquals(0,s.snapshot().status);assertEquals(0,s.snapshot().cleared)}
+    }
+    @Test fun autoDeterministicAndCompletes(){
+        for(v in 0..4){
+            val a=StackSmash();val b=StackSmash()
+            a.variant=v;b.variant=v;a.parameter=0;b.parameter=0;a.reset(5);b.reset(5);a.auto(true);b.auto(true)
+            repeat(120*45){a.step(it.toLong(),1.0/120);b.step(it.toLong(),1.0/120)}
+            val f=a.snapshot();val g=b.snapshot()
+            assertTrue("variant $v",f.events[5]>0);assertEquals(0L,f.events[4]);assertTrue(f.events[2]>0||v==4)
+            assertEquals(f.score,g.score);assertArrayEquals(f.debris,g.debris,0f);assertArrayEquals(f.events,g.events)
+            assertTrue(f.depth.isFinite());assertTrue(f.debris.size<=StackDesign.MAX_DEBRIS*7)
+        }
+    }
+    @Test fun offlineAuto(){
+        val s=StudioSession("stack-smash");s.configureExport(0,0,1.0);s.advanceOffline(120*20)
+        val f=s.snapshot() as StackFrame;assertTrue(f.automatic);assertTrue(f.events[5]>0);s.close()
+    }
+}

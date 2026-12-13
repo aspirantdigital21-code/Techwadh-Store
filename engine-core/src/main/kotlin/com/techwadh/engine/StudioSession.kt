@@ -32,7 +32,7 @@ class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
         }
     }
     fun configureExport(parameter:Int,variant:Int,speed:Double){this.parameter(parameter);this.variant(variant);this.speed=speed;reset();playing=true}
-    fun variant(index:Int){val s=active;require(index in 0..(if(s is CubeContinuum)5 else 4));if(s is ParticleReactor&&s.variant!=index){s.variant=index;reset()};if(s is CubeContinuum&&s.variant!=index){s.variant=index;reset()}}
+    fun variant(index:Int){val s=active;require(index in 0..(if(s is CubeContinuum)CubeContinuum.tracks.lastIndex else 4));if(s is ParticleReactor&&s.variant!=index){s.variant=index;reset()};if(s is CubeContinuum&&s.variant!=index){s.variant=index;reset()}}
     private fun step(t:Long,dt:Double){if(playing)checkNotNull(active).step(t,dt*speed)}
     fun advanceLive(ns:Long){if(playing)clock.advanceLive(ns,::step)}
     fun advanceOffline(ticks:Int){if(playing)clock.advanceOffline(ticks,::step)}

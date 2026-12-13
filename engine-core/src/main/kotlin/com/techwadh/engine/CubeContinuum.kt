@@ -34,7 +34,7 @@ class CubeContinuum:Scene<CubeFrame>{
     override fun reset(seed:Long){time=0.0}
     override fun step(tick:Long,dtSeconds:Double){require(dtSeconds.isFinite()&&dtSeconds in 0.0..0.05);time+=dtSeconds}
     override fun snapshot():CubeFrame {
-        if(variant!=5)return NestedCube.frame(time,variant,dwell)
+        if(variant!=5)return ShapeNesting.frame(time,variant,dwell)
         val cycles=floor(time/cycleSeconds).toLong()
         val stageTrack=stageTrack(cycles);val cells=stageTrack.cells
         val local=(time-cycles*cycleSeconds).coerceAtLeast(0.0)
@@ -62,7 +62,7 @@ class CubeContinuum:Scene<CubeFrame>{
     companion object {
         const val LIFT=0.48;const val ROLL=0.48
         val dwells=listOf(0.15,0.3,0.5,0.8,1.2)
-        val tracks=listOf(CubeTrack("Recursive Prism",3,3),CubeTrack("Mirror Nest",4,2),CubeTrack("Alternating Nest",2,4),CubeTrack("Ceramic Cascade",4,4),CubeTrack("Chromatic Depth",5,3),CubeTrack("Classic loop",2,2))
+        val tracks=listOf(CubeTrack("Recursive Prism",3,3),CubeTrack("Mirror Nest",4,2),CubeTrack("Alternating Nest",2,4),CubeTrack("Ceramic Cascade",4,4),CubeTrack("Chromatic Depth",5,3),CubeTrack("Classic loop",2,2),CubeTrack("Hexagonal Prism · Honeycomb",2,2),CubeTrack("Triangular Prism · Mosaic",2,2),CubeTrack("Circular Disc · Concentric",2,2),CubeTrack("Octagonal Prism · Faceted",2,2))
         private fun smooth(t:Double):Double{val x=t.coerceIn(0.0,1.0);return x*x*(3-2*x)}
     }
 }

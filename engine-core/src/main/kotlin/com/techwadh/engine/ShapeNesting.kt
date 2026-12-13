@@ -1,0 +1,111 @@
+package com.techwadh.engine
+
+import kotlin.math.*
+import com.techwadh.engine.NestedCinema.V
+import com.techwadh.engine.NestedCinema.Incoming
+import com.techwadh.engine.NestedCinema.Camera
+
+/** Convex extruded shapes, same-shape recursive sockets, nominal edge-contact motion.
+ * All geometry is normalized to current generation. A disc tumbles face-over-face,
+ * not a wheel rolling continuously on its rim. */
+object ShapeNesting {
+    const val MARKER=-3
+    const val PRE_START=36
+    const val LEAD=4
+    data class Point(val x:Double,val z:Double)
+    enum class Shape(val sides:Int,val radius:Double,val height:Double,val offset:Double){
+        SQUARE(4,sqrt(0.5),1.0,PI/4),
+        HEX(6,0.57,0.78,0.0),
+        TRIANGLE(3,0.64,0.84,PI/2),
+        DISC(64,0.55,0.44,0.0),
+        OCTAGON(8,0.57,0.72,PI/8);
+        val outline=List(sides){i->Point(radius*cos(offset+i*2*PI/sides),radius*sin(offset+i*2*PI/sides))}
+    }
+    fun shape(variant:Int)=when(variant){6->Shape.HEX;7->Shape.TRIANGLE;8->Shape.DISC;9->Shape.OCTAGON;else->Shape.SQUARE}
+    fun mainSteps(variant:Int)=if(shape(variant)==Shape.SQUARE)3 else 4
+    private fun dir(v:Int,s:Long)=NestedCinema.direction(v,s)
+    data class Roll(val incoming:Incoming,val completed:Int)
+    private data class Support(val front:Double,val bottom:Double)
+    private fun support(shape:Shape,d:NestedCinema.Direction,quarter:Int):Support{
+        val lo=shape.outline.minOf{it.x*d.x+it.z*d.z}
+        val hi=shape.outline.maxOf{it.x*d.x+it.z*d.z}
+        val h=shape.height/2
+        return when(Math.floorMod(quarter,4)){
+            0->Support(hi,-h);1->Support(h,lo);2->Support(-lo,-h);else->Support(h,-hi)
+        }
+    }
+    /** Rotate the projected support rectangle about its actual leading bottom edge.
+     * The rectangle is the projection of the convex prism onto the travel/vertical plane. */
+    fun pose(v:Int,stage:Long,start:Int,steps:Int,progress:Double,size:Double=1.0):Roll{
+        require(start>=steps&&steps>0&&size>0)
+        val sh=shape(v);val d=dir(v,stage)
+        val t=progress.coerceIn(0.0,1.0)*steps
+        val completed=floor(t).toInt().coerceAtMost(steps)
+        val remaining=start-completed
+        var x=0.0
+        for(q in 1..remaining){val p=support(sh,d,q);x-=p.front-p.bottom}
+        val sup=support(sh,d,remaining)
+        val a=if(completed==steps)0.0 else NestedCube.smooth(t-completed)*PI/2
+        x+=sup.front*(1-cos(a))-sup.bottom*sin(a)
+        val y=-sup.bottom*cos(a)+sup.front*sin(a)
+        return Roll(Incoming(V(x*d.x*size,y*size,x*d.z*size),-d.z.toFloat(),d.x.toFloat(),(remaining*90-a*180/PI).toFloat(),size),completed)
+    }
+    fun frame(time:Double,variant:Int,dwell:Double):CubeFrame{
+        val duration=NestedCube.APPROACH+NestedCube.SEAT+dwell+NestedCube.ZOOM
+        val stage=floor(time/duration).toLong()
+        val local=(time-stage*duration).coerceAtLeast(0.0)
+        val steps=mainSteps(variant)
+        val base=stage*(steps+LEAD)
+        val h=shape(variant).height/2
+        val d=dir(variant,stage)
+        var a=Incoming(V(0.0,h,0.0),-d.z.toFloat(),d.x.toFloat(),0f,1.0)
+        var phase="Rolling";var p=0f;var fits=stage;var rolls=base
+        when{
+            local<NestedCube.APPROACH->{p=(local/NestedCube.APPROACH).toFloat();val roll=pose(variant,stage,steps,steps,p.toDouble());a=roll.incoming;rolls+=roll.completed}
+            local<NestedCube.APPROACH+NestedCube.SEAT->{phase="Fit";p=((local-NestedCube.APPROACH)/NestedCube.SEAT).toFloat();a=a.copy(center=V(0.0,h*(1-2*NestedCube.smooth(p.toDouble())),0.0));rolls+=steps}
+            local<NestedCube.APPROACH+NestedCube.SEAT+dwell->{phase="Fitted";p=((local-NestedCube.APPROACH-NestedCube.SEAT)/dwell).coerceIn(0.0,1.0).toFloat();a=a.copy(center=V(0.0,-h,0.0));fits++;rolls+=steps}
+            else->{phase="Zoom";p=((local-NestedCube.APPROACH-NestedCube.SEAT-dwell)/NestedCube.ZOOM).coerceIn(0.0,1.0).toFloat();a=a.copy(center=V(0.0,-h,0.0));fits++;rolls+=steps+pose(variant,stage+1,steps+LEAD,LEAD,p.toDouble()).completed}
+        }
+        return CubeFrame(a.center.x.toFloat(),a.center.y.toFloat(),a.center.z.toFloat(),a.axisX,a.axisZ,a.angle,variant,rolls,fits,phase,0,0,stage,0,MARKER,p,false)
+    }
+    fun successor(f:CubeFrame):Incoming{
+        val start=mainSteps(f.variant)+LEAD
+        return if(f.phase=="Zoom")pose(f.variant,f.stage+1,start,LEAD,f.local.toDouble(),NestedCube.RATIO.toDouble()).incoming
+        else pose(f.variant,f.stage+1,PRE_START,PRE_START-start,ViewerCinema.preProgress(ViewerCinema.phase(f)),NestedCube.RATIO.toDouble()).incoming
+    }
+    /** Actual transformed vertices, rather than conservative cubic proxy, for portrait framing. */
+    fun corners(v:Int,a:Incoming):List<V>{
+        val sh=shape(v);val theta=a.angle*PI/180;val c=cos(theta);val s=sin(theta)
+        val axis=V(a.axisX.toDouble(),0.0,a.axisZ.toDouble())
+        return sh.outline.flatMap{p->listOf(-sh.height/2,sh.height/2).map{y->
+            val q=V(p.x,y,p.z)
+            val cross=V(-axis.z*q.y,axis.z*q.x-axis.x*q.z,axis.x*q.y)
+            a.center+(q*c+cross*s+axis*(axis.dot(q)*(1-c)))*a.size
+        }}
+    }
+    private fun cavity(v:Int,size:Double)=shape(v).outline.map{V(it.x*size,0.0,it.z*size)}
+    private fun safety(target:V,az:Double,distance:Double,points:List<V>,aspect:Double):Camera{
+        val basis=Camera(target,az,1.0)
+        var d=distance
+        for(p in points){val q=p-target;d=max(d,q.dot(basis.back)+max(abs(q.dot(basis.right))/(NestedCinema.TAN*aspect*0.81),abs(q.dot(basis.up))/(NestedCinema.TAN*0.81)))}
+        return Camera(target,az,d)
+    }
+    fun camera(f:CubeFrame,aspect:Double):Camera{
+        require(aspect>0)
+        val p=ViewerCinema.phase(f);val az=ViewerCinema.azimuth(f.variant,f.stage,p)
+        val main=NestedCinema.active(f);val next=successor(f)
+        val start=max(7.5,5.6/aspect);val middle=start*0.87
+        val a=V(main.center.x*0.46,0.0,main.center.z*0.46)
+        val b=V(next.center.x*0.46,0.0,next.center.z*0.46)
+        val q=NestedCube.smooth(f.local.toDouble())
+        val target=when(f.phase){"Fitted"->a+(b-a)*q;"Zoom"->b;else->a}
+        val dist=when(f.phase){"Rolling"->start+(middle-start)*q;"Zoom"->middle*(start*NestedCube.RATIO/middle).pow(q);else->middle}
+        val points=ArrayList<V>()
+        when(f.phase){
+            "Zoom"->{points.addAll(corners(f.variant,next));points.addAll(cavity(f.variant,NestedCube.RATIO.toDouble()));points.addAll(corners(f.variant,main).map{it*(1-q)});points.addAll(cavity(f.variant,1-q))}
+            "Fitted"->{points.addAll(corners(f.variant,main));points.addAll(cavity(f.variant,1.0));points.addAll(corners(f.variant,next).map{it*q});points.addAll(cavity(f.variant,NestedCube.RATIO.toDouble()))}
+            else->{points.addAll(corners(f.variant,main));points.addAll(cavity(f.variant,1.0))}
+        }
+        return safety(target,az,dist,points,aspect)
+    }
+}

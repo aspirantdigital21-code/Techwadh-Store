@@ -15,9 +15,10 @@ object StudioRuntime {
     private var stackEvents:LongArray?=null
     private var lastDepth=-1
     private var lastHits=-1L
+    private var lastCompressionBreaks=-1L
     private var lastRolls=-1L;private var lastFits=-1L
-    private fun clearEvents(){stackEvents=null;sound?.silenceRail();sound?.silenceFractal();lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1}
-    private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum","helix-railway","marble-fountain","fractal-studio","stack-smash","domino-cascade"->2;else->3}
+    private fun clearEvents(){lastCompressionBreaks=-1;stackEvents=null;sound?.silenceRail();sound?.silenceFractal();lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1}
+    private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum","helix-railway","marble-fountain","fractal-studio","stack-smash","domino-cascade","chromatic-compression"->2;else->3}
     private var parameter=4
     data class State(val id:String,val playing:Boolean,val speed:Double,val parameter:Int)
     @Synchronized fun initialize(context:Context,id:String){
@@ -49,6 +50,11 @@ object StudioRuntime {
         val f=s.snapshot()
         if(shouldAdvance&&s.playing){
             when(f){
+                is CompressionFrame->{
+                    val event=if(lastCompressionBreaks>=0&&f.breaks>lastCompressionBreaks)3 else if(lastHits>=0&&f.hits>lastHits)f.cue.coerceIn(0,2) else -1
+                    if(event>=0)sound?.compression(f.design.audio*4+event)
+                    lastHits=f.hits;lastCompressionBreaks=f.breaks
+                }
                 is DominoFrame->{if(lastHits>=0&&f.impacts>lastHits)sound?.domino(f.tone);lastHits=f.impacts}
                 is StackFrame->{val old=stackEvents;if(old!=null){val cue=listOf(5,4,2,3,1,0).firstOrNull{f.events[it]>old[it]};if(cue!=null)sound?.stack(cue)};stackEvents=f.events}
                 is FractalFrame->{if(f.version>=3)sound?.fractal()}

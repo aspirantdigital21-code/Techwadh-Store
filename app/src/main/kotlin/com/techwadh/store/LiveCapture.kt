@@ -53,7 +53,7 @@ object LiveCapture {
         val index=((now-j.firstNs).coerceAtLeast(0)*FPS/1_000_000_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         if(index<=j.lastIndex)return
         if(index>=FPS*3600){stop();return}
-        val id=when(frame){is SquareFrame->"recursive-squares";is ParticleFrame->"multiplication-reactor";is CubeFrame->"cube-continuum";is RailFrame->"helix-railway";is FountainFrame->"marble-fountain";is FractalFrame->"fractal-studio";is StackFrame->"stack-smash";is DominoFrame->"domino-cascade";else->return}
+        val id=when(frame){is SquareFrame->"recursive-squares";is ParticleFrame->"multiplication-reactor";is CubeFrame->"cube-continuum";is RailFrame->"helix-railway";is FountainFrame->"marble-fountain";is FractalFrame->"fractal-studio";is StackFrame->"stack-smash";is DominoFrame->"domino-cascade";is CompressionFrame->"chromatic-compression";else->return}
         val layer=overlays?.takeIf{it.first==id}?.second?:TextLayers.ExportLayers(emptyList(),1f)
         if(!j.queue.offer(Sample(index,frame,look,variant,layer,if(enabled)gain else 0f))){
             j.error="Recording stopped: storage writer could not keep up";stop();return
@@ -92,6 +92,7 @@ object LiveCapture {
         when(val f=s.frame){
             is SquareFrame->{o.writeByte(1);o.writeInt(f.depth);o.writeFloat(f.fraction);o.writeInt(f.palette)}
             is ParticleFrame->{o.writeByte(2);o.writeInt(f.count);o.writeFloat(f.angle);o.writeInt(f.limit);o.writeLong(f.hits);o.writeInt(f.variant);for(x in f.packed)o.writeFloat(x)}
+            is CompressionFrame->{o.writeByte(15);f.write(o)}
             is DominoFrame->{o.writeByte(if(f.version==2)14 else 13);o.writeInt(f.variant);o.writeInt(f.parameter);o.writeDouble(f.seconds);o.writeLong(f.impacts);o.writeInt(f.tone)}
             is StackFrame->{o.writeByte(if(f.geometry==2)12 else 11);o.writeInt(f.variant);o.writeInt(f.parameter);o.writeInt(f.level);o.writeInt(f.total);o.writeInt(f.cleared);o.writeInt(f.score);o.writeDouble(f.angle);o.writeDouble(f.depth);o.writeDouble(f.camera);o.writeDouble(f.velocity);o.writeDouble(f.charge);o.writeDouble(f.power);o.writeInt(f.status);o.writeBoolean(f.automatic);o.writeBoolean(f.smashing);o.writeDouble(f.time);o.writeDouble(f.bounceAge);o.writeInt(f.debris.size);for(x in f.debris)o.writeFloat(x);for(x in f.events)o.writeLong(x);o.writeDouble(f.waveDepth);if(f.geometry==2)for(x in f.rigid)o.writeFloat(x)}
             is FractalFrame->{o.writeByte(when(f.version){1->7;2->8;else->9});o.writeInt(f.variant);o.writeInt(f.rate);o.writeDouble(f.seconds)}
@@ -114,6 +115,7 @@ object LiveCapture {
             val frame=when(input.readUnsignedByte()){
                 1->SquareFrame(input.readInt(),input.readFloat(),input.readInt())
                 2->{val n=input.readInt();check(n in 0..ParticleReactor.CAPACITY);val a=input.readFloat();val l=input.readInt();val h=input.readLong();val p=input.readInt();ParticleFrame(n,a,l,h,FloatArray(n*3){input.readFloat()},p)}
+                15->CompressionFrame.read(input)
                 14->DominoFrame(input.readInt(),input.readInt(),input.readDouble(),input.readLong(),input.readInt(),2)
                 13->DominoFrame(input.readInt(),input.readInt(),input.readDouble(),input.readLong(),input.readInt())
                 12->{val v=input.readInt();val p=input.readInt();val l=input.readInt();val t=input.readInt();val c=input.readInt();val s=input.readInt();val a=input.readDouble();val d=input.readDouble();val cam=input.readDouble();val vel=input.readDouble();val charge=input.readDouble();val power=input.readDouble();val status=input.readInt();val auto=input.readBoolean();val smash=input.readBoolean();val time=input.readDouble();val bounce=input.readDouble();val n=input.readInt();check(n in 0..StackDesign.MAX_DEBRIS*7&&n%7==0);StackFrame(v,p,l,t,c,s,a,d,cam,vel,charge,power,status,auto,smash,time,bounce,FloatArray(n){input.readFloat()},LongArray(6){input.readLong()},input.readDouble(),FloatArray(n/7*10){input.readFloat()},2)}

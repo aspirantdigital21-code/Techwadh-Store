@@ -475,6 +475,48 @@ assert floor_pixels[1][0]>floor_pixels[0][0]+15, ("Expected increased floor opac
 bind(G,"glDisable",None,U)(0x0BE2)
 print("PASS: legacy/revised floor source-alpha compositing",floor_pixels)
 print("PASS: revised domino lighting, mirror, floor, shadow and color bleed branches")
+# Exact new compression geometry/material and numeric overlay shaders.
+source=pathlib.Path("app/src/main/kotlin/com/techwadh/store/CompressionPainter.kt").read_text()
+shaders=re.findall(r'"""\s*(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
+assert len(shaders)==4
+def compression_link(a,b):
+    v=compile_shader(0x8B31,a);f=compile_shader(0x8B30,b)
+    p=bind(G,"glCreateProgram",U)()
+    for sh in (v,f):bind(G,"glAttachShader",None,U,U)(p,sh)
+    bind(G,"glLinkProgram",None,U)(p)
+    bind(G,"glGetProgramiv",None,U,U,C.POINTER(I))(p,0x8B82,C.byref(status))
+    bind(G,"glGetProgramInfoLog",None,U,I,C.POINTER(I),P)(p,len(log),None,log)
+    assert status.value,log.value.decode()
+    return p
+cp=compression_link(shaders[0],shaders[1]);ct=compression_link(shaders[2],shaders[3])
+bind(G,"glUseProgram",None,U)(cp)
+bind(G,"glBindVertexArray",None,U)(dvao)
+bind(G,"glViewport",None,I,I,I,I)(0,0,16,16)
+bind(G,"glUniform2f",None,I,F,F)(loc(cp,b"uMap"),1,1)
+bind(G,"glUniform1i",None,I,I)(loc(cp,b"uStyle"),0)
+bind(G,"glUniform1i",None,I,I)(loc(cp,b"uShape"),0)
+attr(1,0,0,0,1);attr(2,.8,.4,.2,1);attr(3,0,0,0,1)
+bind(G,"glEnable",None,U)(0x0BE2)
+bind(G,"glBlendFunc",None,U,U)(0x0302,0x0303)
+colors=[]
+def compression_pixel():
+    bind(G,"glClearColor",None,F,F,F,F)(0,0,0,1)
+    bind(G,"glClear",None,U)(0x4000)
+    bind(G,"glDrawArrays",None,U,I,I)(4,0,3)
+    pix=(C.c_ubyte*4)()
+    bind(G,"glReadPixels",None,I,I,I,I,U,U,P)(8,8,1,1,0x1908,0x1401,pix)
+    assert bind(G,"glGetError",U)()==0
+    assert max(pix[:3])>10,list(pix)
+    return tuple(pix[:3])
+for material in range(6):
+    bind(G,"glUniform1i",None,I,I)(loc(cp,b"uMaterial"),material)
+    colors.append(compression_pixel())
+assert len(set(colors))>=4,colors
+for mode in (1,2,3,4,5):
+    attr(3,mode,0,0,1);attr(1,.89 if mode==4 else 0,0,0,1)
+    compression_pixel()
+bind(G,"glDisable",None,U)(0x0BE2)
+print("PASS: compression materials, sphere, trail, shards, ring and numeric texture shader link",colors)
 bind(E,"eglMakeCurrent",U,P,P,P,P)(display,None,None,None)
 bind(E,"eglDestroyContext",U,P,P)(display,ctx)
 bind(E,"eglDestroySurface",U,P,P)(display,surface)

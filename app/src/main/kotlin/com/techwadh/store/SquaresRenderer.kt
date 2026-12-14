@@ -11,6 +11,8 @@ import com.techwadh.engine.FountainFrame
 import com.techwadh.engine.FractalFrame
 import com.techwadh.engine.StackFrame
 import com.techwadh.engine.DominoFrame
+import com.techwadh.engine.CompressionFrame
+import com.techwadh.engine.CompressionDesign
 import com.techwadh.engine.CubeFrame
 import com.techwadh.engine.RailFrame
 import com.techwadh.engine.ParticleFrame
@@ -39,7 +41,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
     private var stats="";private var reportedDepth=-1
     private var simMs=0.0;private var submitMs=0.0;private var captureMs=0.0;private var stageSamples=0
     fun setLook(value:StudioLook){look=value}
-    fun setVariant(value:Int){variant=when(StudioRuntime.state().id){"cube-continuum"->if(com.techwadh.engine.ShapeDesign.valid(value))value else 0;"helix-railway"->if(com.techwadh.engine.RailDesign.valid(value))value else 100;"domino-cascade"->if(com.techwadh.engine.DominoDesign.valid(value))value else com.techwadh.engine.DominoDesign().encode();else->value.coerceIn(0,4)};StudioRuntime.variant(variant);last=0}
+    fun setVariant(value:Int){variant=when(StudioRuntime.state().id){"cube-continuum"->if(com.techwadh.engine.ShapeDesign.valid(value))value else 0;"helix-railway"->if(com.techwadh.engine.RailDesign.valid(value))value else 100;"domino-cascade"->if(com.techwadh.engine.DominoDesign.valid(value))value else com.techwadh.engine.DominoDesign().encode();"chromatic-compression"->if(CompressionDesign.valid(value))value else CompressionDesign().encode();else->value.coerceIn(0,4)};StudioRuntime.variant(variant);last=0}
     fun setPlaying(value:Boolean){StudioRuntime.play(value);last=0}
     fun setDepth(value:Int){StudioRuntime.parameter(value);last=0}
     fun setSpeed(value:Double){StudioRuntime.speed(value)}
@@ -84,12 +86,13 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
             val result=runCatching{check(failure.isEmpty()){failure};FrozenPreview.render(checkNotNull(painter),frame,look,variant,request.w,request.h)}
             request.callback(result)
         }
-        val metric=when(frame){is SquareFrame->frame.depth;is ParticleFrame->frame.count;is CubeFrame->frame.rolls.toInt();is RailFrame->frame.joints.toInt();is FountainFrame->frame.impacts.toInt();is FractalFrame->(frame.depth*10).toInt();is StackFrame->frame.score;is DominoFrame->frame.impacts.toInt();else->0}
+        val metric=when(frame){is SquareFrame->frame.depth;is ParticleFrame->frame.count;is CubeFrame->frame.rolls.toInt();is RailFrame->frame.joints.toInt();is FountainFrame->frame.impacts.toInt();is FractalFrame->(frame.depth*10).toInt();is StackFrame->frame.score;is DominoFrame->frame.impacts.toInt();is CompressionFrame->(frame.hits+frame.breaks).toInt();else->0}
         if(metric!=reportedDepth && now-lastReport>=100_000_000L || now-lastReport>=500_000_000L){
             lastReport=now;reportedDepth=metric
             val title=when(frame){
                 is SquareFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" tiles  ·  Level "+frame.depth
                 is ParticleFrame->java.text.NumberFormat.getIntegerInstance().format(frame.count)+" / "+frame.limit+" particles  ·  "+frame.hits+" hits"
+                is CompressionFrame->frame.label
                 is DominoFrame->frame.label
                 is StackFrame->frame.label
                 is FractalFrame->frame.label

@@ -517,6 +517,38 @@ for mode in (1,2,3,4,5):
     compression_pixel()
 bind(G,"glDisable",None,U)(0x0BE2)
 print("PASS: compression materials, sphere, trail, shards, ring and numeric texture shader link",colors)
+# Compile and exercise the actual Odyssey native raycasting/overlay shader pair.
+source=pathlib.Path("app/src/main/kotlin/com/techwadh/store/OdysseyPainter.kt").read_text()
+shaders=re.findall(r'"""\s*(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
+assert len(shaders)==3
+op=compression_link(shaders[0],shaders[1]);ot=compression_link(shaders[0],shaders[2])
+bind(G,"glUseProgram",None,U)(op)
+bind(G,"glBindVertexArray",None,U)(dvao)
+bind(G,"glViewport",None,I,I,I,I)(0,0,16,16)
+def oi(n,v):bind(G,"glUniform1i",None,I,I)(loc(op,n.encode()),v)
+def of(n,v):bind(G,"glUniform1f",None,I,F)(loc(op,n.encode()),v)
+def ov(n,x,y,z):bind(G,"glUniform3f",None,I,F,F,F)(loc(op,n.encode()),x,y,z)
+for n,v in dict(uAspect=1.,uTime=0.,uPhase=0.,uNorm=1.,uSplit=0.,uRatio=.5).items():of(n,v)
+for n,v in dict(uCut=0,uStage=0,uShape=0,uAnatomy=0,uAxis=0,uKeep=-1,uCamera=0,uTool=0,uCompare=-1,uTheme=0,uEffects=1,uStyle=0).items():oi(n,v)
+for n,v in dict(uRadii=(1.,.96,1.),uPeel=(.91,.4,.07),uFlesh=(1.,.7,.23),uAccent=(1.,.9,.65),uBounds=(1.,.96,1.),uCenter=(0.,0.,0.),uBackground=(.1,.15,.2)).items():ov(n,*v)
+def odyssey_pixel():
+    bind(G,"glDrawArrays",None,U,I,I)(5,0,4)
+    pix=(C.c_ubyte*(16*16*4))()
+    bind(G,"glReadPixels",None,I,I,I,I,U,U,P)(0,0,16,16,0x1908,0x1401,pix)
+    assert bind(G,"glGetError",U)()==0
+    pixels=[tuple(pix[i:i+3]) for i in range(0,len(pix),4)]
+    assert len(set(pixels))>8,"Odyssey image unexpectedly uniform"
+    return pixels
+whole=odyssey_pixel()
+of("uPhase",.58)
+cut=odyssey_pixel()
+assert whole!=cut,"Odyssey cutting phase did not change image"
+of("uPhase",0.)
+stage_pixels=[]
+for stage in range(12):
+    oi("uStage",stage);stage_pixels.append(tuple(odyssey_pixel()))
+assert len(set(stage_pixels))>=8,"Odyssey material regimes did not differ"
+print("PASS: Odyssey raycasting, cut phase, 12 scale regimes and text shader link")
 bind(E,"eglMakeCurrent",U,P,P,P,P)(display,None,None,None)
 bind(E,"eglDestroyContext",U,P,P)(display,ctx)
 bind(E,"eglDestroySurface",U,P,P)(display,surface)

@@ -17,6 +17,7 @@ import com.techwadh.engine.FractalAudio
 import com.techwadh.engine.StackAudio
 import com.techwadh.engine.DominoAudio
 import com.techwadh.engine.CompressionAudio
+import com.techwadh.engine.OdysseyAudio
 
 /** Original synthesized, event-driven SFX. No samples from reference clips. */
 class StudioSound(context:Context) {
@@ -29,6 +30,8 @@ class StudioSound(context:Context) {
     private val stackIds=IntArray(6)
     private val dominoIds=IntArray(5)
     private val compressionIds=IntArray(16)
+    private val odysseyIds=IntArray(8)
+    private var odysseyLast=0L
     private var compressionLast=0L
     private var dominoLast=0L
     private var stackLast=0L
@@ -67,6 +70,7 @@ class StudioSound(context:Context) {
         if(!score.exists())score.writeBytes(pcmWav(FractalAudio.loop,FractalAudio.RATE))
         fractalId=pool.load(score.absolutePath,1)
         for(i in stackIds.indices){val cue=File(context.cacheDir,"stack-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(StackAudio.pcm(i),StackAudio.RATE));stackIds[i]=pool.load(cue.absolutePath,1)}
+        for(i in odysseyIds.indices){val cue=File(context.cacheDir,"odyssey-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(OdysseyAudio.pcm(i),OdysseyAudio.RATE));odysseyIds[i]=pool.load(cue.absolutePath,1)}
         for(i in compressionIds.indices){val cue=File(context.cacheDir,"compression-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(CompressionAudio.pcm(i),CompressionAudio.RATE));compressionIds[i]=pool.load(cue.absolutePath,1)}
         for(i in dominoIds.indices){val cue=File(context.cacheDir,"domino-original-v2-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(DominoAudio.pcm(i,2),DominoAudio.RATE));dominoIds[i]=pool.load(cue.absolutePath,1)}
     }
@@ -119,6 +123,15 @@ class StudioSound(context:Context) {
         if(active&&enabled){
             if(!requested){focus=audio.requestAudioFocus(request)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;requested=focus}
         }else{if(requested)audio.abandonAudioFocusRequest(request);requested=false;focus=false;stopRail();stopFractal();pool.autoPause()}
+    }
+    fun odyssey(kind:Int){
+        if(!enabled||!active)return
+        handler.post{
+            val now=SystemClock.elapsedRealtime()
+            if(!enabled||!active||!focus||(kind%4<2&&now-odysseyLast<45))return@post
+            val id=odysseyIds[kind.coerceIn(0,7)]
+            if(id in loaded){odysseyLast=now;val g=volume.coerceIn(0f,1f);if(g>0f)pool.play(id,g,g,if(kind%4>=2)2 else 1,0,1f)}
+        }
     }
     fun compression(kind:Int){
         if(!enabled||!active)return

@@ -29,6 +29,7 @@ import com.techwadh.engine.RailDesign
 import com.techwadh.engine.RailWorlds
 import com.techwadh.engine.DominoDesign
 import com.techwadh.engine.CompressionDesign
+import com.techwadh.engine.OdysseyDesign
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -161,6 +162,9 @@ class MainActivity : Activity() {
     private var shapeDesign=ShapeDesign()
     private var dominoDesign=DominoDesign()
     private var compressionDesign=CompressionDesign()
+    private var odysseyDesign=OdysseyDesign()
+    private var odysseyRow:View?=null
+    private var odysseyStepRow:View?=null
     private var compressionRow:View?=null
     private var dominoRow:View?=null
     private var designSummary:TextView?=null
@@ -173,13 +177,14 @@ class MainActivity : Activity() {
     private var railEngine=0
     private var railWorld=0
     private var worldRow:View?=null
-    private fun selectedVariant()=when(sceneId){"cube-continuum"->shapeDesign.encode();"helix-railway"->RailDesign(variant,railLength,railStock,railRoute,railCamera,railEngine,railWorld).encode();"domino-cascade"->dominoDesign.encode();"chromatic-compression"->compressionDesign.encode();else->variant}
+    private fun selectedVariant()=when(sceneId){"cube-continuum"->shapeDesign.encode();"helix-railway"->RailDesign(variant,railLength,railStock,railRoute,railCamera,railEngine,railWorld).encode();"domino-cascade"->dominoDesign.encode();"chromatic-compression"->compressionDesign.encode();"scale-odyssey"->odysseyDesign.encode();else->variant}
     private fun loadDesign(){
         val prefs=getSharedPreferences("studio",MODE_PRIVATE)
         variant=prefs.getInt("variant-"+sceneId,0).coerceIn(0,variants().lastIndex)
         railLength=prefs.getInt("rail-body-length",1).coerceIn(0,2);railStock=prefs.getInt("rail-stock",0).coerceIn(0,2)
         railRoute=prefs.getInt("rail-route-v3",1).coerceIn(RailDesign.routes.indices);railCamera=prefs.getInt("rail-camera-v3",0).coerceIn(RailDesign.cameras.indices);railEngine=prefs.getInt("rail-engine-v3",0).coerceIn(RailDesign.engines.indices)
         railWorld=prefs.getInt("rail-world-v4",0).coerceIn(0,6)
+        if(sceneId=="scale-odyssey"){odysseyDesign=runCatching{OdysseyDesign.decode(prefs.getInt("odyssey-design-v1",OdysseyDesign(fruit=variant).encode()))}.getOrDefault(OdysseyDesign(fruit=variant));variant=odysseyDesign.fruit}
         if(sceneId=="chromatic-compression"){compressionDesign=runCatching{CompressionDesign.decode(prefs.getInt("compression-design-v1",CompressionDesign(mode=variant).encode()))}.getOrDefault(CompressionDesign(mode=variant));variant=compressionDesign.mode}
         if(sceneId=="domino-cascade"){dominoDesign=runCatching{DominoDesign.decode(prefs.getInt("domino-design-v1",DominoDesign(path=variant).encode()))}.getOrDefault(DominoDesign(path=variant));variant=dominoDesign.path}
         if(sceneId=="cube-continuum"){
@@ -193,6 +198,9 @@ class MainActivity : Activity() {
             variants()[variant]+" · "+ShapeDesign.materials[shapeDesign.material]+" · "+ShapeDesign.patterns[shapeDesign.pattern]+" · "+ShapeDesign.modes[shapeDesign.mode]
             else if(sceneId=="helix-railway")(RailWorlds.get(railWorld)?.name?.plus(" · ")?:"")+RailDesign.routes[railRoute]+" · "+RailDesign.cameras[railCamera]+" · "+RailDesign.engines[railEngine]+" · "+RailDesign.lengths[railLength]+" · "+RailDesign.stocks[railStock] else "Design · "+variants()[variant]
         if(sceneId=="domino-cascade")designSummary?.text=DominoDesign.paths[dominoDesign.path]+" · "+DominoDesign.models[dominoDesign.model]+" · "+DominoDesign.modes[dominoDesign.mode]+" · "+(if(dominoDesign.mode==0)DominoDesign.scales else DominoDesign.legacyScales)[dominoDesign.scale]
+        odysseyRow?.visibility=if(sceneId=="scale-odyssey")View.VISIBLE else View.GONE
+        odysseyStepRow?.visibility=if(sceneId=="scale-odyssey")View.VISIBLE else View.GONE
+        if(sceneId=="scale-odyssey")designSummary?.text=odysseyDesign.spec.name+" · "+OdysseyDesign.choices[1][odysseyDesign.mode]+" · "+odysseyDesign.goal+" cuts to target"
         compressionRow?.visibility=if(sceneId=="chromatic-compression")View.VISIBLE else View.GONE
         if(sceneId=="chromatic-compression")designSummary?.text=CompressionDesign.choices[0][compressionDesign.mode]+" · "+CompressionDesign.choices[1][compressionDesign.material]+" · "+CompressionDesign.choices[2][compressionDesign.progression]
         dominoRow?.visibility=if(sceneId=="domino-cascade")View.VISIBLE else View.GONE
@@ -207,13 +215,35 @@ class MainActivity : Activity() {
         if(sceneId=="cube-continuum"){
             val next=if(index==5||variant==5)ShapeDesign(index) else shapeDesign.copy(preset=index)
             applyShapeDesign(next)
-        }else if(sceneId=="chromatic-compression"){applyCompression(compressionDesign.copy(mode=index))}
+        }else if(sceneId=="scale-odyssey"){applyOdyssey(odysseyDesign.copy(fruit=index))}
+        else if(sceneId=="chromatic-compression"){applyCompression(compressionDesign.copy(mode=index))}
         else if(sceneId=="domino-cascade"){applyDomino(dominoDesign.copy(path=index))}
         else{
             variant=index
             getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("variant-"+sceneId,index).apply()
             refreshDesign();val encoded=selectedVariant();send{it.setVariant(encoded)}
         }
+    }
+    private fun applyOdyssey(next:OdysseyDesign){
+        if(sceneId!="scale-odyssey"||ExportJobs.status.active||preparingExport)return
+        odysseyDesign=next;variant=next.fruit
+        getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("odyssey-design-v1",next.encode()).putInt("variant-"+sceneId,variant).apply()
+        refreshDesign();val encoded=next.encode();send{it.setVariant(encoded)}
+    }
+    private fun odysseyStudio(){
+        if(sceneId!="scale-odyssey"||ExportJobs.status.active||preparingExport)return
+        val d=odysseyDesign;val values=d.values()
+        val menu=OdysseyDesign.titles.indices.map{i->OdysseyDesign.titles[i]+" · "+OdysseyDesign.choices[i][values[i]]}
+        choose("Scale Odyssey Studio",menu,-1){i->choose(OdysseyDesign.titles[i],OdysseyDesign.choices[i],values[i]){j->applyOdyssey(d.option(i,j))}}
+    }
+    private fun odysseySeek(){
+        if(sceneId!="scale-odyssey"||ExportJobs.status.active||preparingExport)return
+        val input=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER;hint="0 – "+odysseyDesign.goal}
+        AlertDialog.Builder(this).setTitle("Go to cut").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Go"){_,_->
+            val n=input.text.toString().toIntOrNull()
+            if(n==null||n !in 0..odysseyDesign.goal)Toast.makeText(this,"Enter a valid cut count",Toast.LENGTH_SHORT).show()
+            else{applyOdyssey(odysseyDesign.copy(mode=2));send{it.odysseySeek(n)}}
+        }.show()
     }
     private fun applyCompression(next:CompressionDesign){
         if(sceneId!="chromatic-compression"||ExportJobs.status.active||preparingExport)return
@@ -311,13 +341,13 @@ class MainActivity : Activity() {
     }
     private var volume=90
     private val squareVariants=listOf("Classic grid","Diamond mosaic","Radial bloom","Row cascade","Twist lattice")
-    private val sceneIds=listOf("recursive-squares","multiplication-reactor","cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression")
-    private val sceneNames=listOf("Recursive Squares","Multiplication Reactor","Cube Continuum","Helix Railway","Infinite Fractal Studio","Stack Smash","Infinite Domino Cascade","Chromatic Compression")
-    private val sceneCategories=listOf("GEOMETRY / 09","PARTICLES / 07","3D / 16","RAILWAY / 08","MATHEMATICS / 17","GAME / 18","3D / 19","PHYSICS / 20")
+    private val sceneIds=listOf("recursive-squares","multiplication-reactor","cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey")
+    private val sceneNames=listOf("Recursive Squares","Multiplication Reactor","Cube Continuum","Helix Railway","Infinite Fractal Studio","Stack Smash","Infinite Domino Cascade","Chromatic Compression","Scale Odyssey")
+    private val sceneCategories=listOf("GEOMETRY / 09","PARTICLES / 07","3D / 16","RAILWAY / 08","MATHEMATICS / 17","GAME / 18","3D / 19","PHYSICS / 20","SCIENCE / 21")
     private fun sceneIndex()=sceneIds.indexOf(sceneId).coerceAtLeast(0)
-    private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression"->2;else->3}
+    private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey"->2;else->3}
     private fun parameterMax()=if(sceneId=="multiplication-reactor")6 else 4
-    private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};"helix-railway"->com.techwadh.engine.HelixRailway.profiles.map{it.name};"fractal-studio"->com.techwadh.engine.FractalRoutes.names;"stack-smash"->com.techwadh.engine.StackDesign.names;"domino-cascade"->DominoDesign.paths;"chromatic-compression"->CompressionDesign.choices[0];else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
+    private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};"helix-railway"->com.techwadh.engine.HelixRailway.profiles.map{it.name};"fractal-studio"->com.techwadh.engine.FractalRoutes.names;"stack-smash"->com.techwadh.engine.StackDesign.names;"domino-cascade"->DominoDesign.paths;"chromatic-compression"->CompressionDesign.choices[0];"scale-odyssey"->OdysseyDesign.choices[0];else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
     private var stackRow:LinearLayout?=null
     private var stackMode:TextView?=null
     private var stackTouch=false
@@ -359,6 +389,7 @@ class MainActivity : Activity() {
         if(sceneId=="multiplication-reactor")return "Particle cap  ·  "+com.techwadh.engine.ReactorProfile.caps[p]
         if(sceneId=="cube-continuum")return "Fit hold · "+com.techwadh.engine.CubeContinuum.dwells[p]+" s"
         if(sceneId=="helix-railway")return "Train length · "+com.techwadh.engine.HelixRailway.wagonCounts[p]+" wagons + locomotive"
+        if(sceneId=="scale-odyssey")return "Cut rate · "+OdysseyDesign.rates[p]+" / sec"
         if(sceneId=="chromatic-compression")return "Layer count · "+CompressionDesign.counts[p]
         if(sceneId=="domino-cascade")return "Object count · "+DominoDesign.counts[p]
         if(sceneId=="stack-smash")return "Tower length · "+com.techwadh.engine.StackDesign.lengths[p]+" starting layers"
@@ -680,9 +711,16 @@ class MainActivity : Activity() {
         val compressionControls=row();compressionRow=compressionControls
         action(compressionControls,"Compression Studio · Customize"){compressionStudio()}
         action(compressionControls,"Fullscreen"){collapsed=true;updatePanel(true)}
+        val odysseyControls=row();odysseyRow=odysseyControls
+        action(odysseyControls,"Scale Odyssey · Customize"){odysseyStudio()}
+        action(odysseyControls,"Fullscreen"){collapsed=true;updatePanel(true)}
+        val odysseySteps=row();odysseyStepRow=odysseySteps
+        action(odysseySteps,"Previous cut"){if(!ExportJobs.status.active&&!preparingExport){playing=true;playButton.text="Pause";send{it.odysseyCut(-1)}}}
+        action(odysseySteps,"Next cut"){if(!ExportJobs.status.active&&!preparingExport){playing=true;playButton.text="Pause";send{it.odysseyCut(1)}}}
+        action(odysseySteps,"Go to cut"){odysseySeek()}
         refreshDesign()
         library.setOnClickListener{
-            choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum","08 · Helix Railway","17 · Infinite Fractal Studio","18 · Stack Smash","19 · Infinite Domino Cascade","20 · Chromatic Compression"),sceneIndex()){i->
+            choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum","08 · Helix Railway","17 · Infinite Fractal Studio","18 · Stack Smash","19 · Infinite Domino Cascade","20 · Chromatic Compression","21 · Scale Odyssey"),sceneIndex()){i->
                 val id=sceneIds[i]
                 if(id!=sceneId){
                     sceneId=id;prefs.edit().putString("scene",id).apply()
@@ -692,7 +730,7 @@ class MainActivity : Activity() {
                     state.text="Loading scene…";playing=true;playButton.text="Pause"
                     val p=defaultParameter()
                     parameterBar?.max=parameterMax();parameterBar?.progress=p;parameterText?.text=parameterLabel(p)
-                    parameterBar?.contentDescription=when(i){0->"Maximum subdivision depth";1->"Particle limit";2->"Fit hold duration";3->"Train length";4->"Zoom rate";5->"Tower length";7->"Layer count";else->"Object count"}
+                    parameterBar?.contentDescription=when(i){0->"Maximum subdivision depth";1->"Particle limit";2->"Fit hold duration";3->"Train length";4->"Zoom rate";5->"Tower length";7->"Layer count";8->"Cut rate";else->"Object count"}
                     speedBar?.progress=3;speedText?.text="Speed 1.0×"
                     loadDesign();val v=selectedVariant()
                     send{it.select(id);it.setVariant(v)}

@@ -566,7 +566,7 @@ for i in range(1,7):bind(G,"glDisableVertexAttribArray",None,U)(i)
 attr(1,0,1,0,1);attr(2,0,0,0,1);attr(3,1,1,1,1);attr(4,0,0,0,1);attr(5,.4,.6,.8,1)
 bind(G,"glDisable",None,U)(0x0B71)
 terra_pixels=[]
-for k in range(7):
+for k in range(9):
     attr(6,k,0,0,1)
     bind(G,"glClearColor",None,F,F,F,F)(0,0,0,1)
     bind(G,"glClear",None,U)(0x4000)

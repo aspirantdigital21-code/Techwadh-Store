@@ -14,6 +14,54 @@ class TerraSceneTest {
             for(j in 0..12){val a=FloatArray(t.moving.size*7);t.motion(j*.27,a);assertTrue(a.all{it.isFinite()})}
         }
     }
+    @Test fun extendedDesignAndScoreLedger(){
+        for(c in 0..2)for(d in 0..2)for(control in 0..1){val x=TerraDesign(course=c,difficulty=d,controls=control);assertEquals(x,TerraDesign.decode(x.encode()))}
+        val score=TerraScore();score.progress(10);val a=score.score;score.progress(5);assertEquals(a,score.score)
+        assertTrue(score.collect(9));val b=score.score;assertFalse(score.collect(9));assertEquals(b,score.score)
+        score.shift(3);assertFalse(score.collect(0));assertTrue(score.collect(1));assertTrue(score.score>b)
+        score.fall();assertEquals(1,score.combo);val energy=score.energy;assertTrue(score.boost(.5));assertTrue(score.energy<energy)
+        val d=TerraDesign(course=2);val old=TerraTrack.create(d,0,0,0);val next=TerraTrack.create(d,0,0,3)
+        for(i in 0..2){assertEquals(old.modules[i+3].type,next.modules[i].type);assertEquals(old.modules[i+3].phase,next.modules[i].phase,0f)}
+        val ghost=TerraGhost(1.0,listOf(floatArrayOf(0f,1f,2f)));val out=ByteArrayOutputStream();DataOutputStream(out).use{ghost.write(it)}
+        val read=DataInputStream(ByteArrayInputStream(out.toByteArray())).use{TerraGhost.read(it)};assertEquals(ghost.seconds,read.seconds,0.0);assertArrayEquals(ghost.points[0],read.points[0],0f)
+    }
+    @Test fun nativeJumpAndContinuousRebase(){
+        val d=TerraDesign(course=2);val t=TerraTrack.create(d,0,0,0);val h=TerraNative.create(t.nativeBoxes(),d.radius,2f);assertTrue(h!=0L)
+        val state=FloatArray(12);val motion=FloatArray(t.moving.size*7)
+        try{
+            TerraNative.reset(h,0f,d.radius+.035f,2.5f,state)
+            var time=0.0
+            repeat(100){time+=1.0/120;t.motion(time,motion);TerraNative.step(h,1f/120,0f,5f,motion,state)}
+            assertTrue(state[10]>.5f);assertTrue(TerraNative.jump(h,5.6f));assertFalse(TerraNative.jump(h,5.6f))
+            repeat(18){time+=1.0/120;t.motion(time,motion);TerraNative.step(h,1f/120,0f,0f,motion,state)}
+            assertTrue(state[1]>d.radius+.4f);assertTrue(state[8]>0f)
+            // Test coordinate shift independent of gameplay traversal.
+            val before=state.copyOf();val next=TerraTrack.create(d,0,0,1)
+            assertTrue(TerraNative.rebase(h,next.nativeBoxes(time),24f,state))
+            assertEquals(before[2]-24f,state[2],.001f);assertEquals(before[0],state[0],.001f)
+            assertEquals(before[1],state[1],.001f);for(i in 3..9)assertEquals(before[i],state[i],.001f)
+        }finally{TerraNative.destroy(h)}
+    }
+    @Test fun nativeEndlessProgressAndScores(){
+        val scene=TerraScene()
+        try{scene.variant=TerraDesign(course=2).encode();scene.parameter=0;scene.reset(0)
+            var previous=0L;var streamed=false;var jumped=false
+            repeat(21600){i->scene.step(i.toLong(),1.0/120);if(i%60==0){val f=scene.snapshot();assertTrue(f.ball.all{it.isFinite()});assertTrue(f.score>=previous);previous=f.score;streamed=streamed||f.streamStart>0;jumped=jumped||f.jumps>0}}
+            val f=scene.snapshot();assertTrue("Endless course must stream at least one window; sector=${f.streamStart+f.checkpoint} attempts=${f.attempts}",streamed)
+            assertTrue(jumped);assertTrue(f.coins>0);assertTrue(f.score>0);assertTrue(f.status!=2)
+        }finally{scene.close()}
+    }
+    @Test fun nativeEndlessManualLivesAndReset(){
+        val s=TerraScene()
+        try{s.variant=TerraDesign(course=2,mode=0,difficulty=2).encode();s.reset(0)
+            assertTrue(s.snapshot().rankedManual);assertEquals(1,s.snapshot().lives)
+            s.retry();assertEquals(3,s.snapshot().status);assertEquals(0,s.snapshot().lives)
+            s.retry();assertEquals(0,s.snapshot().status);assertEquals(1,s.snapshot().lives);assertEquals(0L,s.snapshot().score)
+            s.variant=TerraDesign(course=2,mode=1,difficulty=2).encode();assertFalse(s.snapshot().rankedManual)
+            s.variant=TerraDesign(course=2,mode=0,difficulty=2).encode();assertFalse(s.snapshot().rankedManual)
+            s.reset(0);assertTrue(s.snapshot().rankedManual)
+        }finally{s.close()}
+    }
     @Test fun nativeRollingAndManualRelease(){
         val s=TerraScene();try{s.variant=TerraDesign(mode=0).encode();s.reset(0)
             s.input(0f,1f,true);repeat(110){s.step(it.toLong(),1.0/120)}
@@ -56,6 +104,30 @@ class TerraSceneTest {
                 }finally{TerraNative.destroy(h)}
             }
             assertTrue("Native module ${TerraTrack.names[module.type]} failed: best z=$best start=${module.start} attempts=$attempts",success)
+        }
+    }
+    @Test fun nativeStuntModules(){
+        val d=TerraDesign(course=1);val t=TerraTrack.create(d,3,0)
+        for(module in t.modules){
+            var success=false;var furthest=module.start
+            for(attempt in 0..2){
+                if(success)break
+                val h=TerraNative.create(t.nativeBoxes(),d.radius,2f);assertTrue(h!=0L)
+                val s=FloatArray(12);val motion=FloatArray(t.moving.size*7)
+                try{
+                    TerraNative.reset(h,0f,d.radius+.035f,module.start+2.5f,s);var time=0.0;var jumpAt=-100f
+                    repeat(attempt*150){time+=1.0/120;t.motion(time,motion);TerraNative.step(h,1f/120,0f,0f,motion,s)}
+                    for(i in 0 until 5400){
+                        time+=1.0/120;val c=TerraPilot.command(t,d,s,time)
+                        if(c.jump&&s[2]-jumpAt>4f&&TerraNative.jump(h,5.6f))jumpAt=s[2]
+                        t.motion(time,motion);TerraNative.step(h,1f/120,c.ax,c.az,motion,s)
+                        assertTrue(s.all{it.isFinite()});furthest=max(furthest,s[2])
+                        if(s[2]>=module.start+23f&&s[1]>-1f){success=true;break}
+                        if(s[1]<-5f||abs(s[0])>10f)break
+                    }
+                }finally{TerraNative.destroy(h)}
+            }
+            assertTrue("Stunt module ${TerraTrack.names[module.type]} failed; z=$furthest start=${module.start}",success)
         }
     }
     @Test fun nativeAutoProgressAndDeterminism(){

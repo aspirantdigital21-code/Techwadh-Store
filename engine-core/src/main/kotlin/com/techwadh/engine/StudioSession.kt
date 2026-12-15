@@ -55,6 +55,10 @@ class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
     fun terraInput(x:Float,z:Float,active:Boolean,braking:Boolean=false){(activeSceneTerra())?.input(x,z,active,braking)}
     private fun activeSceneTerra()=active as? TerraScene
     fun terraRetry(){activeSceneTerra()?.retry()}
+    fun terraJump(){activeSceneTerra()?.jump()}
+    fun terraBoost(active:Boolean){activeSceneTerra()?.boost(active)}
+    fun terraGhost()=activeSceneTerra()?.ghostRecord()
+    fun terraLoadGhost(value:TerraGhost){activeSceneTerra()?.loadGhost(value)}
     fun odysseySeek(cuts:Int){(active as? OdysseyScene)?.seek(cuts)}
     fun odysseyCut(direction:Int){(active as? OdysseyScene)?.request(direction)}
     fun stackInput(down:Boolean){(active as? StackSmash)?.input(down)}

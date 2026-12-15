@@ -19,6 +19,7 @@ import com.techwadh.engine.DominoAudio
 import com.techwadh.engine.CompressionAudio
 import com.techwadh.engine.OdysseyAudio
 import com.techwadh.engine.TerraAudio
+import com.techwadh.engine.TerraFrame
 
 /** Original synthesized, event-driven SFX. No samples from reference clips. */
 class StudioSound(context:Context) {
@@ -33,6 +34,10 @@ class StudioSound(context:Context) {
     private val compressionIds=IntArray(16)
     private val odysseyIds=IntArray(8)
     private val terraIds=IntArray(4)
+    private val terraMotionPool=SoundPool.Builder().setMaxStreams(1).setAudioAttributes(attrs).build()
+    private val terraMotionIds=IntArray(2);private val terraMotionLoaded=HashSet<Int>()
+    private var terraMotionStream=0;private var terraMotionKind=-1;private var terraMotionLast=0L
+    @Volatile private var terraMotionWanted:TerraAudio.Motion?=null
     private var terraLast=0L
     private var odysseyLast=0L
     private var compressionLast=0L
@@ -57,7 +62,7 @@ class StudioSound(context:Context) {
         .setOnAudioFocusChangeListener({change->
             focus=change==AudioManager.AUDIOFOCUS_GAIN
             if(change==AudioManager.AUDIOFOCUS_LOSS)requested=false
-            if(!focus){stopRail();stopFractal();pool.autoPause()}
+            if(!focus){stopRail();stopFractal();stopTerraMotion();pool.autoPause()}
         },handler).build()
     init{
         pool.setOnLoadCompleteListener{_,id,status->if(status==0)loaded.add(id)}
@@ -73,6 +78,8 @@ class StudioSound(context:Context) {
         if(!score.exists())score.writeBytes(pcmWav(FractalAudio.loop,FractalAudio.RATE))
         fractalId=pool.load(score.absolutePath,1)
         for(i in stackIds.indices){val cue=File(context.cacheDir,"stack-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(StackAudio.pcm(i),StackAudio.RATE));stackIds[i]=pool.load(cue.absolutePath,1)}
+        terraMotionPool.setOnLoadCompleteListener{_,id,status->if(status==0)terraMotionLoaded.add(id)}
+        for(i in terraMotionIds.indices){val loop=File(context.cacheDir,"terra-motion-v1-$i.wav");if(!loop.exists())loop.writeBytes(pcmWav(TerraAudio.motionPcm(i),TerraAudio.RATE));terraMotionIds[i]=terraMotionPool.load(loop.absolutePath,1)}
         for(i in terraIds.indices){val cue=File(context.cacheDir,"terra-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(TerraAudio.pcm(i),TerraAudio.RATE));terraIds[i]=pool.load(cue.absolutePath,1)}
         for(i in odysseyIds.indices){val cue=File(context.cacheDir,"odyssey-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(OdysseyAudio.pcm(i),OdysseyAudio.RATE));odysseyIds[i]=pool.load(cue.absolutePath,1)}
         for(i in compressionIds.indices){val cue=File(context.cacheDir,"compression-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(CompressionAudio.pcm(i),CompressionAudio.RATE));compressionIds[i]=pool.load(cue.absolutePath,1)}
@@ -126,7 +133,22 @@ class StudioSound(context:Context) {
     private fun reconcile(){
         if(active&&enabled){
             if(!requested){focus=audio.requestAudioFocus(request)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;requested=focus}
-        }else{if(requested)audio.abandonAudioFocusRequest(request);requested=false;focus=false;stopRail();stopFractal();pool.autoPause()}
+        }else{if(requested)audio.abandonAudioFocusRequest(request);requested=false;focus=false;stopRail();stopFractal();stopTerraMotion();pool.autoPause()}
+    }
+    private fun stopTerraMotion(){if(terraMotionStream!=0)terraMotionPool.stop(terraMotionStream);terraMotionStream=0;terraMotionKind=-1}
+    fun silenceTerra(){terraMotionWanted=null;handler.post{stopTerraMotion()}}
+    fun terraMotion(frame:TerraFrame){
+        terraMotionWanted=TerraAudio.motion(frame)
+        val now=SystemClock.elapsedRealtime();if(now-terraMotionLast<80)return
+        terraMotionLast=now
+        handler.post{
+            val m=terraMotionWanted
+            if(m==null||!enabled||!active||!focus||m.gain<.005){stopTerraMotion();return@post}
+            val id=terraMotionIds[m.kind];if(id !in terraMotionLoaded)return@post
+            val g=(m.gain*volume).toFloat().coerceIn(0f,1f)
+            if(terraMotionKind!=m.kind||terraMotionStream==0){stopTerraMotion();terraMotionKind=m.kind;terraMotionStream=terraMotionPool.play(id,g,g,1,-1,m.rate.toFloat())}
+            else {terraMotionPool.setRate(terraMotionStream,m.rate.toFloat());terraMotionPool.setVolume(terraMotionStream,g,g)}
+        }
     }
     fun terra(kind:Int,quiet:Boolean){
         if(!enabled||!active)return

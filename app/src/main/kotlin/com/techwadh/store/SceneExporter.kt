@@ -25,7 +25,7 @@ object SceneExporter {
     }
     val profiles=listOf(Profile(720,1280,30),Profile(720,1280,60),Profile(1080,1920,30),Profile(1080,1920,60),Profile(1440,2560,30))
     data class Request(val scene:String,val look:StudioLook,val variant:Int,val parameter:Int,val speed:Double,val layers:TextLayers.ExportLayers,
-        val profile:Profile,val seconds:Int,val mime:String,val audio:Boolean,val gain:Float,val recorded:LiveCapture.Take?=null)
+        val profile:Profile,val seconds:Int,val mime:String,val audio:Boolean,val gain:Float,val recorded:LiveCapture.Take?=null,val terraReplayCamera:Int?=null)
     data class Result(val uri:Uri,val name:String,val frames:Int,val bytes:Long)
     fun run(ctx:Context,request:Request,cancel:AtomicBoolean,progress:(Int)->Unit):Result{
         check(Build.VERSION.SDK_INT>=29){"Gallery export requires Android 10+"}
@@ -88,7 +88,8 @@ object SceneExporter {
                 checkCancel();drain(0)
                 val recorded=reader?.at(i)
                 if(recorded==null&&i>0)s.advanceOffline(timeline.ticksPerFrame)
-                val frame=recorded?.frame?:s.snapshot()
+                val original=recorded?.frame?:s.snapshot()
+                val frame=if(original is com.techwadh.engine.TerraFrame&&request.terraReplayCamera!=null)original.copy(variant=original.design.copy(camera=request.terraReplayCamera).encode()) else original
                 audioTimeline?.observe(frame,timeline.timestampNs(i),request.gain*(recorded?.gain?:1f))
                 if(recorded!=null)o.update(recorded.layers)
                 p.draw(frame,w,h,recorded?.look?:request.look,recorded?.variant?:request.variant);o.draw(frame,i)

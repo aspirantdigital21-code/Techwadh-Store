@@ -92,7 +92,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
             val result=runCatching{check(failure.isEmpty()){failure};FrozenPreview.render(checkNotNull(painter),frame,look,variant,request.w,request.h)}
             request.callback(result)
         }
-        val metric=when(frame){is SquareFrame->frame.depth;is ParticleFrame->frame.count;is CubeFrame->frame.rolls.toInt();is RailFrame->frame.joints.toInt();is FountainFrame->frame.impacts.toInt();is FractalFrame->(frame.depth*10).toInt();is StackFrame->frame.score;is DominoFrame->frame.impacts.toInt();is CompressionFrame->(frame.hits+frame.breaks).toInt();is OdysseyFrame->frame.cuts;is TerraFrame->frame.checkpoint;else->0}
+        val metric=when(frame){is SquareFrame->frame.depth;is ParticleFrame->frame.count;is CubeFrame->frame.rolls.toInt();is RailFrame->frame.joints.toInt();is FountainFrame->frame.impacts.toInt();is FractalFrame->(frame.depth*10).toInt();is StackFrame->frame.score;is DominoFrame->frame.impacts.toInt();is CompressionFrame->(frame.hits+frame.breaks).toInt();is OdysseyFrame->frame.cuts;is TerraFrame->frame.score.coerceAtMost(Int.MAX_VALUE.toLong()).toInt();else->0}
         if(metric!=reportedDepth && now-lastReport>=100_000_000L || now-lastReport>=500_000_000L){
             lastReport=now;reportedDepth=metric
             val title=when(frame){

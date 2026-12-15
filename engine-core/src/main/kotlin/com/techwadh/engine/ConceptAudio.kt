@@ -42,6 +42,8 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
     private val odysseyCues=ArrayList<OdysseyCue>()
     private data class TerraCue(val start:Int,val kind:Int,val gain:Float)
     private val terraCues=ArrayList<TerraCue>()
+    private data class TerraMotionCue(val start:Int,val kind:Int,val phase:Double,val rate:Double,val gain:Double)
+    private val terraMotion=ArrayList<TerraMotionCue>()
     private var terraEvents=-1L;private var terraLastNs=-100_000_000L
     private var odysseyEvents=-1L;private var odysseyLastNs=-100_000_000L
     private var compressionBreaks=-1L;private var compressionLastNs=-100_000_000L
@@ -62,6 +64,9 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
         if(kind!=next){terraEvents=-1;odysseyEvents=-1;compressionBreaks=-1;stackEvents=null;lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1;kind=next}
         when(frame){
             is TerraFrame->{
+                val motion=TerraAudio.motion(frame);val start=(ns*sampleRate/1_000_000_000L).toInt();val prev=terraMotion.lastOrNull()
+                val phase=if(prev!=null&&prev.kind==motion.kind)prev.phase+(start-prev.start).toDouble()/sampleRate*prev.rate else 0.0
+                terraMotion.add(TerraMotionCue(start,motion.kind,phase,motion.rate,motion.gain*frameGain))
                 if(terraEvents>=0&&frame.events>terraEvents&&frame.design.sound<2&&(frame.cue!=0||ns-terraLastNs>=75_000_000L)&&ns<totalSamples.toLong()*1_000_000_000L/sampleRate){
                     terraLastNs=ns;events++
                     if(frameGain>0)terraCues.add(TerraCue((ns*sampleRate/1_000_000_000L).toInt(),frame.cue,frameGain*(if(frame.design.sound==1).40f else 1f)))
@@ -188,6 +193,20 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
         for(k in ol until odysseyCues.size){val q=odysseyCues[k];if(q.start>=offset+count)break
             val end=q.start+(OdysseyAudio.duration(q.kind)*sampleRate).toInt()
             for(i in maxOf(offset,q.start) until minOf(offset+count,end))mix[i-offset]+=(OdysseyAudio.sample((i-q.start).toDouble()/sampleRate,q.kind)*q.gain).toInt()
+        }
+        if(terraMotion.isNotEmpty()){
+            var a=0;var b=terraMotion.size
+            while(a<b){val m=(a+b)/2;if(terraMotion[m].start<=offset)a=m+1 else b=m}
+            var k=(a-1).coerceAtLeast(0)
+            for(i in offset until offset+count){
+                while(k+1<terraMotion.size&&terraMotion[k+1].start<=i)k++
+                val q=terraMotion[k];if(i>=q.start){
+                    val next=terraMotion.getOrNull(k+1)
+                    val u=if(next!=null&&next.start>q.start)(i-q.start).toDouble()/(next.start-q.start) else 0.0
+                    val g=q.gain+((next?.gain?:q.gain)-q.gain)*u
+                    mix[i-offset]+=(TerraAudio.motionSample(q.phase+(i-q.start).toDouble()/sampleRate*q.rate,q.kind)*g).toInt()
+                }
+            }
         }
         var tl=0;var th=terraCues.size
         while(tl<th){val m=(tl+th)/2;if(terraCues[m].start<offset-sampleRate)tl=m+1 else th=m}

@@ -1,6 +1,10 @@
 package com.techwadh.store
 
 import android.app.Activity
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.Intent
@@ -45,10 +49,10 @@ class MainActivity : Activity() {
     private var prepareToken=0L
     private fun showFrozen(){
         frozenView?.apply{setImageBitmap(FrozenPreview.bitmap);visibility=if(FrozenPreview.bitmap!=null)View.VISIBLE else View.GONE}
-        releaseStackTouch();releaseTerraTouch();surface?.onPause();surface?.visibility=View.INVISIBLE;StudioRuntime.setVisible(false);exportPaused=true
+        releaseStackTouch();releaseTerraTouch();surface?.onPause();surface?.visibility=View.INVISIBLE;StudioRuntime.setVisible(false);exportPaused=true;updateTerraOverlay()
     }
     private fun resumePreview(){
-        exportPaused=false;surface?.visibility=View.VISIBLE;StudioRuntime.setVisible(true);surface?.onResume();send{it.resumeClock()}
+        exportPaused=false;updateTerraOverlay();surface?.visibility=View.VISIBLE;StudioRuntime.setVisible(true);surface?.onResume();send{it.resumeClock()}
         frozenView?.visibility=View.GONE;frozenView?.setImageDrawable(null);FrozenPreview.bitmap=null
     }
     private fun cancelPreparation(){prepareToken++;preparingExport=false;renderer?.cancelStill()}
@@ -99,6 +103,7 @@ class MainActivity : Activity() {
         val profiles=SceneExporter.profiles.filter{recorded==null||it.fps==30}
         val res=selector("Resolution / frame rate · 9:16",profiles.map{it.title},prefs.getInt("export-profile",0))
         val codec=selector("Video codec",listOf("H.264 / AVC","H.265 / HEVC"),prefs.getInt("export-codec",0))
+        val replayCamera=if(recorded!=null&&sceneId=="terra-roll")selector("TerraRoll replay camera",listOf("Recorded camera")+TerraDesign.choices[2],0)else null
         val durations=listOf(5,10,15,20,30,60,120,300,600)
         val length=if(recorded==null)selector("Duration",durations.map{if(it<60)it.toString()+" seconds" else (it/60).toString()+" minutes"}+listOf("Custom seconds"),prefs.getInt("export-duration",1)) else null
         val custom=EditText(this).apply{hint="Custom seconds (1–3600)";inputType=android.text.InputType.TYPE_CLASS_NUMBER;visibility=View.GONE};form.addView(custom)
@@ -124,7 +129,7 @@ class MainActivity : Activity() {
             val seconds=recorded?.seconds?:length?.selectedItemPosition?.let{if(it==durations.size)custom.text.toString().toIntOrNull() else durations[it]}
             if(seconds==null||seconds !in 1..3600){custom.error="Enter 1–3600 seconds";return@setOnClickListener}
             prefs.edit().putInt("export-profile",res.selectedItemPosition).putInt("export-codec",codec.selectedItemPosition).putInt("export-duration",length?.selectedItemPosition?:1).apply()
-            val request=SceneExporter.Request(sceneId,look,selectedVariant(),parameterBar?.progress?:defaultParameter(),((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width),profiles[res.selectedItemPosition],seconds,if(codec.selectedItemPosition==0)"video/avc" else "video/hevc",audio.isChecked,gain.progress/100f,recorded)
+            val request=SceneExporter.Request(sceneId,look,selectedVariant(),parameterBar?.progress?:defaultParameter(),((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width),profiles[res.selectedItemPosition],seconds,if(codec.selectedItemPosition==0)"video/avc" else "video/hevc",audio.isChecked,gain.progress/100f,recorded,replayCamera?.selectedItemPosition?.takeIf{it>0}?.minus(1))
             if(preparingExport)return@setOnClickListener
             val engine=renderer?:return@setOnClickListener
             preparingExport=true;val token=++prepareToken
@@ -167,9 +172,49 @@ class MainActivity : Activity() {
     private var terraDesign=TerraDesign()
     private var terraRow:View?=null
     private var terraPlayRow:View?=null
+    private var terraArcadeRow:View?=null
     private var terraTouch=false
     private var terraX=0f;private var terraY=0f
     private var terraModeLabel:TextView?=null
+    private var terraOverlay:FrameLayout?=null
+    private var terraJumpView:View?=null;private var terraBoostView:View?=null
+    private var terraOverlayEnabled=true
+    private var terraButtonGesture=false;private var terraBoostPointer=-1;private var terraPrimary=-1
+    private var terraTiltRegistered=false
+    private var terraTiltValue=0f
+    private val terraSensor by lazy {getSystemService(SENSOR_SERVICE) as SensorManager}
+    private val terraTilt=object:SensorEventListener{
+        override fun onAccuracyChanged(sensor:Sensor?,accuracy:Int)=Unit
+        override fun onSensorChanged(event:SensorEvent){
+            if(sceneId!="terra-roll"||terraDesign.controls!=1||terraDesign.mode !in listOf(0,2)||terraTouch||terraButtonGesture||!playing||exportPaused||pipMode||!hasWindowFocus())return
+            val raw=(-event.values[0]/4.0f).coerceIn(-1f,1f)
+            terraTiltValue+=.18f*(raw-terraTiltValue)
+            StudioRuntime.terraInput(if(abs(terraTiltValue)<.08f)0f else terraTiltValue,.80f,true,false)
+        }
+    }
+    private fun updateTerraTilt(){
+        val wanted=activityStarted&&sceneId=="terra-roll"&&terraDesign.controls==1&&terraDesign.mode in listOf(0,2)&&!exportPaused&&!pipMode
+        if(wanted&&!terraTiltRegistered){
+            val sensor=terraSensor.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            terraTiltRegistered=sensor!=null&&terraSensor.registerListener(terraTilt,sensor,SensorManager.SENSOR_DELAY_GAME)
+            if(!terraTiltRegistered)Toast.makeText(this,"Tilt sensor unavailable; drag controls remain available",Toast.LENGTH_SHORT).show()
+        }else if(!wanted&&terraTiltRegistered){terraSensor.unregisterListener(terraTilt);terraTiltRegistered=false;terraTiltValue=0f;StudioRuntime.terraInput(0f,0f,false,false)}
+    }
+    private fun updateTerraOverlay(){
+        terraOverlay?.visibility=if(sceneId=="terra-roll"&&terraOverlayEnabled&&!exportPaused&&!pipMode)View.VISIBLE else View.GONE
+        updateTerraTilt()
+    }
+    private fun terraButtonAt(x:Float,y:Float):Int{
+        if(terraOverlay?.visibility!=View.VISIBLE)return 0
+        val rect=android.graphics.Rect()
+        if(terraJumpView?.getGlobalVisibleRect(rect)==true&&rect.contains(x.toInt(),y.toInt()))return 1
+        if(terraBoostView?.getGlobalVisibleRect(rect)==true&&rect.contains(x.toInt(),y.toInt()))return 2
+        return 0
+    }
+    private fun terraButton(kind:Int,pointer:Int){
+        if(kind==1){StudioRuntime.terraJump();haptic(window.decorView)}
+        if(kind==2){terraBoostPointer=pointer;StudioRuntime.terraBoost(true)}
+    }
     private var odysseyRow:View?=null
     private var odysseyStepRow:View?=null
     private var compressionRow:View?=null
@@ -206,9 +251,11 @@ class MainActivity : Activity() {
             variants()[variant]+" · "+ShapeDesign.materials[shapeDesign.material]+" · "+ShapeDesign.patterns[shapeDesign.pattern]+" · "+ShapeDesign.modes[shapeDesign.mode]
             else if(sceneId=="helix-railway")(RailWorlds.get(railWorld)?.name?.plus(" · ")?:"")+RailDesign.routes[railRoute]+" · "+RailDesign.cameras[railCamera]+" · "+RailDesign.engines[railEngine]+" · "+RailDesign.lengths[railLength]+" · "+RailDesign.stocks[railStock] else "Design · "+variants()[variant]
         if(sceneId=="domino-cascade")designSummary?.text=DominoDesign.paths[dominoDesign.path]+" · "+DominoDesign.models[dominoDesign.model]+" · "+DominoDesign.modes[dominoDesign.mode]+" · "+(if(dominoDesign.mode==0)DominoDesign.scales else DominoDesign.legacyScales)[dominoDesign.scale]
+        updateTerraOverlay()
         terraRow?.visibility=if(sceneId=="terra-roll")View.VISIBLE else View.GONE
         terraPlayRow?.visibility=if(sceneId=="terra-roll")View.VISIBLE else View.GONE
-        if(sceneId=="terra-roll"){designSummary?.text=TerraDesign.choices[0][terraDesign.world]+" · "+TerraDesign.choices[1][terraDesign.mode];terraModeLabel?.text=if(terraDesign.mode==0)"Switch to Auto" else "Switch to Manual"}
+        terraArcadeRow?.visibility=if(sceneId=="terra-roll")View.VISIBLE else View.GONE
+        if(sceneId=="terra-roll"){designSummary?.text=TerraDesign.choices[0][terraDesign.world]+" · "+TerraDesign.choices[1][terraDesign.mode]+" · "+TerraDesign.choices[10][terraDesign.course];terraModeLabel?.text=if(terraDesign.mode==0)"Switch to Auto" else "Switch to Manual"}
         odysseyRow?.visibility=if(sceneId=="scale-odyssey")View.VISIBLE else View.GONE
         odysseyStepRow?.visibility=if(sceneId=="scale-odyssey")View.VISIBLE else View.GONE
         if(sceneId=="scale-odyssey")designSummary?.text=odysseyDesign.spec.name+" · "+OdysseyDesign.choices[1][odysseyDesign.mode]+" · "+odysseyDesign.goal+" cuts to target"
@@ -250,7 +297,7 @@ class MainActivity : Activity() {
         choose("TerraRoll Adventure Studio",menu,-1){i->choose(TerraDesign.titles[i],TerraDesign.choices[i],values[i]){j->applyTerra(d.option(i,j))}}
     }
     private fun releaseTerraTouch(){
-        if(terraTouch){terraTouch=false;StudioRuntime.terraInput(0f,0f,false,false)}
+        if(terraTouch||terraButtonGesture||terraBoostPointer!=-1||terraTiltRegistered){terraTouch=false;terraButtonGesture=false;terraBoostPointer=-1;terraPrimary=-1;StudioRuntime.terraInput(0f,0f,false,false);StudioRuntime.terraBoost(false)}
     }
     private fun applyOdyssey(next:OdysseyDesign){
         if(sceneId!="scale-odyssey"||ExportJobs.status.active||preparingExport)return
@@ -476,19 +523,35 @@ class MainActivity : Activity() {
         }
     }
     override fun dispatchTouchEvent(event:MotionEvent):Boolean{
-        if(terraTouch){
+        if(terraTouch||terraButtonGesture){
+            val i=event.actionIndex
             when(event.actionMasked){
-                MotionEvent.ACTION_MOVE->{val dx=(event.rawX-terraX)/dp(65);val dz=(terraY-event.rawY)/dp(65);StudioRuntime.terraInput(dx.coerceIn(-1f,1f),dz.coerceIn(-1f,1f),true,false)}
-                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN->releaseTerraTouch()
+                MotionEvent.ACTION_MOVE->{
+                    val j=event.findPointerIndex(terraPrimary)
+                    if(terraTouch&&j>=0){
+                        val dx=(event.getX(j)+event.rawX-event.x-terraX)/dp(65)
+                        val dz=(terraY-(event.getY(j)+event.rawY-event.y))/dp(65)
+                        StudioRuntime.terraInput(dx.coerceIn(-1f,1f),dz.coerceIn(-1f,1f),true,false)
+                    }
+                }
+                MotionEvent.ACTION_POINTER_DOWN->{val kind=terraButtonAt(event.getX(i)+event.rawX-event.x,event.getY(i)+event.rawY-event.y);terraButton(kind,event.getPointerId(i))}
+                MotionEvent.ACTION_POINTER_UP->{
+                    val id=event.getPointerId(i)
+                    if(id==terraBoostPointer){terraBoostPointer=-1;StudioRuntime.terraBoost(false)}
+                    if(id==terraPrimary){terraTouch=false;terraPrimary=-1;StudioRuntime.terraInput(0f,0f,false,false);terraButtonGesture=true}
+                }
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->releaseTerraTouch()
             }
             return true
         }
         if(sceneId=="terra-roll"&&!pipMode&&!exportPaused&&!ExportJobs.status.active&&!preparingExport&&event.actionMasked==MotionEvent.ACTION_DOWN&&gestureLayers?.hitTest(event.rawX,event.rawY)!=true){
+            val kind=terraButtonAt(event.rawX,event.rawY)
+            if(kind!=0){terraButtonGesture=true;terraButton(kind,event.getPointerId(0));return true}
             val v=surface;val rect=android.graphics.Rect()
             if(v!=null&&v.getGlobalVisibleRect(rect)&&rect.contains(event.rawX.toInt(),event.rawY.toInt())&&(!collapsed||event.rawY<rect.bottom-dp(72))){
                 // Lower half of the preview is the floating drag joystick;
                 // top half and the bottom settings gesture remain available.
-                if(event.rawY>rect.centerY()){terraTouch=true;terraX=event.rawX;terraY=event.rawY;StudioRuntime.terraInput(0f,0f,true,true);return true}
+                if(event.rawY>rect.centerY()){terraTouch=true;terraPrimary=event.getPointerId(0);terraX=event.rawX;terraY=event.rawY;StudioRuntime.terraInput(0f,0f,true,true);return true}
             }
         }
         if(stackTouch){
@@ -660,6 +723,17 @@ class MainActivity : Activity() {
         }else preview.addView(label("OpenGL ES 3.0 unavailable. Diagnostics remain available.",16f))
         frozenView=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP;visibility=View.GONE;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
         preview.addView(frozenView,FrameLayout.LayoutParams(-1,-1))
+        terraOverlayEnabled=prefs.getBoolean("terra-overlay-v1",true)
+        val terraHud=FrameLayout(this);terraOverlay=terraHud
+        fun terraPad(title:String,w:Int,h:Int,g:Int,x:Int):TextView=label(title,13f,Color.WHITE,true).apply{
+            gravity=Gravity.CENTER;background=rounded(0xc51b3043.toInt(),24,0x889de8dc.toInt())
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            terraHud.addView(this,FrameLayout.LayoutParams(dp(w),dp(h),g).apply{bottomMargin=dp(78);leftMargin=dp(x);rightMargin=dp(x)})
+        }
+        terraPad("DRAG\nSTEER",76,76,Gravity.BOTTOM or Gravity.LEFT,12)
+        terraJumpView=terraPad("JUMP",70,55,Gravity.BOTTOM or Gravity.RIGHT,12)
+        terraBoostView=terraPad("BOOST",70,55,Gravity.BOTTOM or Gravity.RIGHT,88)
+        preview.addView(terraHud,FrameLayout.LayoutParams(-1,-1));updateTerraOverlay()
         val textLayers=TextLayers(this,preview,prefs,::haptic)
         liveLayers=textLayers;gestureLayers=textLayers;textLayers.load(sceneId);textLayers.setClean(false)
         root.addView(gpu)
@@ -671,6 +745,7 @@ class MainActivity : Activity() {
         val controls=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,dp(6),0,dp(4))}
         scroll.addView(controls)
         fun updatePanel(hide:Boolean){
+            updateTerraOverlay()
             textLayers.setClean(hide&&!pipMode)
             tabs.visibility=if(hide)View.GONE else View.VISIBLE
             preview.layoutParams=if(hide)LinearLayout.LayoutParams(-1,-1) else LinearLayout.LayoutParams(-1,0,1.35f)
@@ -768,7 +843,11 @@ class MainActivity : Activity() {
         val terraPlay=row();terraPlayRow=terraPlay
         terraModeLabel=action(terraPlay,"Switch to Manual"){applyTerra(terraDesign.copy(mode=if(terraDesign.mode==0)1 else 0))}
         action(terraPlay,"Retry checkpoint"){if(!ExportJobs.status.active&&!preparingExport){playing=true;playButton.text="Pause";StudioRuntime.terraRetry()}}
-        action(terraPlay,"Controls"){AlertDialog.Builder(this).setTitle("TerraRoll controls").setMessage("Drag in the lower half of the preview: up = forward, down = reverse, left/right = steer. Hold without moving to brake. Release in Manual to decelerate; in Auto release returns control to the pilot. In fullscreen the bottom edge still opens settings. Use Retry checkpoint after a fall.").setPositiveButton("OK",null).show()}
+        action(terraPlay,"Controls"){AlertDialog.Builder(this).setTitle("TerraRoll controls").setMessage("Drag: up forward, down reverse, left/right steer. Hold still to brake. JUMP uses a grounded physics impulse; hold BOOST to spend energy. Drag and jump can be used together. In Auto, release returns control to the pilot. Tilt is optional in Customize. Hide control overlays for clean recording.").setPositiveButton("OK",null).show()}
+        val terraArcade=row();terraArcadeRow=terraArcade
+        action(terraArcade,"Endless"){applyTerra(terraDesign.copy(course=2))}
+        action(terraArcade,"Stunt course"){applyTerra(terraDesign.copy(course=1))}
+        action(terraArcade,"Show / hide HUD controls"){terraOverlayEnabled=!terraOverlayEnabled;prefs.edit().putBoolean("terra-overlay-v1",terraOverlayEnabled).apply();updateTerraOverlay()}
         refreshDesign()
         library.setOnClickListener{
             choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum","08 · Helix Railway","17 · Infinite Fractal Studio","18 · Stack Smash","19 · Infinite Domino Cascade","20 · Chromatic Compression","21 · Scale Odyssey","22 · TerraRoll"),sceneIndex()){i->
@@ -906,7 +985,7 @@ class MainActivity : Activity() {
         showTab("Play")
         applyLook(look)
     }
-    override fun onStart(){super.onStart();activityStarted=true;if(ExportJobs.status.active)showFrozen() else resumePreview();monitor.removeCallbacks(refreshJobs);monitor.post(refreshJobs);backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}
-    override fun onStop(){releaseStackTouch();releaseTerraTouch();activityStarted=false;cancelPreparation();monitor.removeCallbacks(refreshJobs);LiveCapture.stop();surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
+    override fun onStart(){super.onStart();activityStarted=true;updateTerraOverlay();if(ExportJobs.status.active)showFrozen() else resumePreview();monitor.removeCallbacks(refreshJobs);monitor.post(refreshJobs);backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}
+    override fun onStop(){releaseStackTouch();releaseTerraTouch();activityStarted=false;updateTerraTilt();cancelPreparation();monitor.removeCallbacks(refreshJobs);LiveCapture.stop();surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
     override fun onDestroy(){cancelPreparation();monitor.removeCallbacks(refreshJobs);frozenView?.setImageDrawable(null);if(!ExportJobs.status.active)FrozenPreview.bitmap=null;super.onDestroy()}
 }

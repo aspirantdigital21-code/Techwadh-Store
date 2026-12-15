@@ -62,6 +62,23 @@ struct World{
   ball=b.CreateAndAddBody(s,EActivation::Activate);if(ball.IsInvalid())return false;bodies.push_back(ball);physics.OptimizeBroadPhase();return true;
  }
  void reset(float x,float y,float z){auto& b=physics.GetBodyInterface();b.SetPositionAndRotation(ball,RVec3(x,y,z),Quat::sIdentity(),EActivation::Activate);b.SetLinearAndAngularVelocity(ball,Vec3::sZero(),Vec3::sZero());contacts.ground=false;}
+ bool jump(float velocity){
+  if(!contacts.ground||velocity<3.f||velocity>7.f)return false;
+  auto& b=physics.GetBodyInterface();
+  b.AddImpulse(ball,Vec3(0,mass*velocity,0));contacts.ground=false;return true;
+ }
+ bool rebase(const float* boxes,size_t n,float shift){
+  auto& b=physics.GetBodyInterface();
+  if(n%12||n>18000||!std::isfinite(shift)||shift<=0)return false;
+  RVec3 pos=b.GetPosition(ball);Quat rot=b.GetRotation(ball);
+  Vec3 v=b.GetLinearVelocity(ball),av=b.GetAngularVelocity(ball);
+  for(auto id:bodies)if(id!=ball){b.RemoveBody(id);b.DestroyBody(id);}
+  bodies.clear();moving.clear();bodies.push_back(ball);
+  b.SetPositionAndRotation(ball,pos-RVec3(0,0,shift),rot,EActivation::Activate);
+  b.SetLinearAndAngularVelocity(ball,v,av);
+  for(size_t i=0;i<n;i+=12)if(!box(boxes+i))return false;
+  physics.OptimizeBroadPhase();contacts.ground=false;return true;
+ }
  void state(float*out){
   auto&b=physics.GetBodyInterface();RVec3 p=b.GetPosition(ball);Quat q=b.GetRotation(ball);Vec3 v=b.GetLinearVelocity(ball);
   out[0]=float(p.GetX());out[1]=float(p.GetY());out[2]=float(p.GetZ());
@@ -99,4 +116,15 @@ extern "C" JNIEXPORT void JNICALL Java_com_techwadh_engine_TerraNative_step(JNIE
  auto n=e->GetArrayLength(motion);auto p=e->GetFloatArrayElements(motion,nullptr);float a[12];
  bool ok=p&&w(h)->step(dt,ax,az,p,n,a);if(p)e->ReleaseFloatArrayElements(motion,p,JNI_ABORT);
  if(!ok){fail(e,"Jolt update failed");return;}e->SetFloatArrayRegion(out,0,12,a);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_com_techwadh_engine_TerraNative_jump(JNIEnv*,jobject,jlong h,jfloat velocity){
+ return h&&w(h)->jump(velocity)?JNI_TRUE:JNI_FALSE;
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_techwadh_engine_TerraNative_rebase(JNIEnv*e,jobject,jlong h,jfloatArray boxes,jfloat shift,jfloatArray out){
+ if(!h||!boxes||!out||e->GetArrayLength(out)!=12)return JNI_FALSE;
+ int n=e->GetArrayLength(boxes);if(n%12||n>18000)return JNI_FALSE;
+ std::vector<float>a(n);e->GetFloatArrayRegion(boxes,0,n,a.data());
+ if(!w(h)->rebase(a.data(),n,shift))return JNI_FALSE;
+ float b[12];w(h)->state(b);e->SetFloatArrayRegion(out,0,12,b);return JNI_TRUE;
 }

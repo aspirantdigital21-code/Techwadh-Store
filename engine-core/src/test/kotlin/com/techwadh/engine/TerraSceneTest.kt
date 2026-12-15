@@ -180,7 +180,7 @@ class TerraSceneTest {
             val hulls=a.boxes.filter{it.material in 21..24}
             assertTrue(hulls.all{abs(it.base.x)-it.hx>3.65f&&it.base.y-it.hy>1f})
             val overlap=hulls.filter{it.base.z>=144f}.map{it.copy(base=it.base.copy(z=it.base.z-144f))}
-            assertEquals(overlap,b.boxes.filter{it.material in 21..24&&it.base.z<144f})
+            assertEquals("Creature overlap route=$route origin=$origin",overlap,b.boxes.filter{it.material in 21..24&&it.base.z<144f})
             assertTrue(TerraTrack.create(d.copy(route=route),0,0,origin).boxes.none{it.material in 21..24})
         }
     }
@@ -271,6 +271,15 @@ class TerraSceneTest {
         assertTrue(runCatching{StudioEditPlan.parse("0-5","6:0",10)}.isFailure)
         val base=ShortArray(1000);assertArrayEquals(base,StudioEditPlan.mix(base,2000,24000,0,.5f,24000))
         for(k in 1..2){val mixed=StudioEditPlan.mix(base,2000,24000,k,.5f,24000);assertTrue(mixed.any{it!=0.toShort()});assertArrayEquals(mixed,StudioEditPlan.mix(base,2000,24000,k,.5f,24000))}
+    }
+    @Test fun originalFantasyPilotCompatibility(){
+        val d=TerraDesign(course=2,chaos=5,mode=1,camera=4)
+        for(route in 0..5){val v=d.copy(route=route);val old=TerraTrack.create(v,0,0,0);val fixed=TerraTrack.create(v,0,0,0,true)
+            for(m in old.modules)for(local in listOf(2.5f,12f,18f,23f,31f,44f))for(speed in listOf(4f,8f,15f)){
+                val s=FloatArray(12);s[1]=v.radius;s[2]=m.start+local;s[9]=speed;s[10]=1f
+                assertEquals(TerraPilot.command(old,v,s,.7,12000L),TerraPilot.command(fixed,v,s,.7,12000L))
+            }
+        }
     }
     @Test fun nativeChaosContinuousRun(){
         val s=TerraScene()

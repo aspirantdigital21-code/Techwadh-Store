@@ -178,7 +178,7 @@ data class TerraCommand(val ax:Float,val az:Float,val jump:Boolean=false,val jum
 object TerraPilot{
     /** Look-ahead lane/velocity planner. Only requests acceleration; no pose edits. */
     fun command(track:TerraTrack,d:TerraDesign,s:FloatArray,t:Double,score:Long=0):TerraCommand{
-        if(d.fantasy)return if(track.stable)TerraStability.command(track,d,s,t,score)else TerraChaos.command(track,d,s,t,score)
+        if(d.fantasy)return if(track.stable&&d.expanded)TerraStability.command(track,d,s,t,score)else TerraChaos.command(track,d,s,t,score)
         val x=s[0];val z=s[2];val vx=s[7];val vz=s[9];val m=track.module(z);val local=z-m.start
         val speed=floatArrayOf(5.6f,4.6f,6.5f,7.4f)[d.personality]*(if(d.mode==3).82f else 1f)
         var target=0f;var desired=speed;var jump=false
@@ -315,10 +315,13 @@ class TerraScene:Scene<TerraFrame>{
     fun input(x:Float,z:Float,active:Boolean,braking:Boolean=false){if(d.fantasy)return;inputX=x.coerceIn(-1f,1f);inputZ=z.coerceIn(-1f,1f);manual=active;brake=braking}
     fun retry(){if(handle==0L)return;if(status==3){reset(0);return};if(d.course==2&&status==0&&d.mode in listOf(0,2)){failRun();if(status==3)return};val completed=status==2;if(completed){checkpoint=0;roundOffset=0;ledger=TerraScore();jumps=0;lives=initialLives();rankedManual=d.mode==0;ghostEligible=true;runTime=0.0;ghostTimer=0.0;run.clear()};attempts++;ledger.fall();spawn(checkpoint);emit(2)}
     private fun automatic()=d.fantasy||d.mode!=0&&!manual
+    // Original fantasy has a previously verified controller and recovery cadence.
+    // Keep the collision/render revision independent of the expanded pilot.
+    private fun revisedPilot()=track.stable&&d.expanded
     private fun physicsTick(dt:Double){
         if(status!=0){
             hold+=dt
-            if(status==1&&automatic()&&hold>=(if(track.stable).15 else .75))retry()
+            if(status==1&&automatic()&&hold>=(if(revisedPilot()).15 else .75))retry()
             if(status==2&&d.mode==4&&hold>=1.2){roundOffset+=track.finish.toLong();ledger.nextRound();round=(round+1)%10000;time=0.0;checkpoint=0;attempts=1;run.clear();best=emptyList();bestTime=Double.POSITIVE_INFINITY;runTime=0.0;ghostTimer=0.0;open()}
             return
         }
@@ -342,7 +345,7 @@ class TerraScene:Scene<TerraFrame>{
         val currentSector=streamStart.toLong()+(module.start/track.length).toLong()
         if(currentSector!=watchedSector){watchedSector=currentSector;sectorClock=0.0;repairUsed=false;repairTime=0.0};sectorClock+=dt
         val key=currentSector*4+if((module.type==13&&local>12f)||(module.type==21&&local>11f))1 else 0
-        if(track.stable&&auto&&!cmd.guided){
+        if(revisedPilot()&&auto&&!cmd.guided){
             if(stuck>.85&&!repairUsed&&state[10]>.5f&&local in 7f..32f&&abs(state[9])<2f){repairUsed=true;repairTime=.65;autoJumpKey=-1L;cooldown=0.0}
             if(repairTime>0){repairTime=(repairTime-dt).coerceAtLeast(0.0);cmd=TerraCommand((-state[0]*9f-state[7]*4f).coerceIn(-14f,14f),-15f)}
             else if(repairUsed&&stuck>.85&&local in 7f..30f&&state[10]>.5f){cmd=cmd.copy(jump=true,jumpVelocity=11.8f,az=19f)}
@@ -382,7 +385,7 @@ class TerraScene:Scene<TerraFrame>{
         if(state[1]<-5f||abs(state[0])>12f||z< -8f){failRun()}
         else if(d.course!=2&&z>=track.finish&&state[10]>.5f){status=2;ledger.finish();hold=0.0;emit(3);if(ghostEligible&&runTime<bestTime&&run.isNotEmpty()){bestTime=runTime;best=run.map{it.copyOf()}}}
         if(z>bestZ+.25f){bestZ=z;stuck=0.0;if(repairUsed&&repairTime==0.0&&local>34f)repairUsed=false}else if(track.stable&&cmd.guided&&hypot(hypot(state[7],state[8]),state[9])>3f)stuck=0.0 else stuck+=dt
-        if(auto&&status==0&&(stuck>(if(track.stable){if(cmd.guided)2.4 else 2.1}else if(cmd.guided)12.0 else 7.0)||track.stable&&sectorClock>18.0)){failRun()}
+        if(auto&&status==0&&(stuck>(if(revisedPilot()){if(cmd.guided)2.4 else 2.1}else if(cmd.guided)12.0 else 7.0)||revisedPilot()&&sectorClock>18.0)){failRun()}
         if(d.course==2&&status==0&&checkpoint>=track.modules.size-2&&nowGround&&z-cp*track.length in 2f..5f)stream()
         runTime+=dt;ghostTimer+=dt
         if(ghostTimer>=.1){ghostTimer-=.1;if(d.course!=2&&run.size<6000)run.add(state.copyOfRange(0,3))}

@@ -18,7 +18,7 @@ object TerraStability {
             val material=when(creature.material){11->22;12->23;13->24;else->21}
             // All decorative limbs are bounded by this solid hull, outside
             // the deck. Stable global sector parity survives every rebase.
-            out.add(TerraBox(TerraPose(side*7.7f,3.6f,creature.base.z+1.4f),3.25f,1.95f,3.1f,material))
+            out.add(TerraBox(TerraPose(side*7.7f,3.6f,creature.base.z+1.5f),3.25f,1.95f,3.1f,material))
         }
         return out
     }

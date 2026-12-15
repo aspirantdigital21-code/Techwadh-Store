@@ -61,7 +61,7 @@ class TerraSceneTest {
             assertTrue(a.isNotEmpty());assertTrue(a.all{it.hx>0&&it.hy>0&&it.hz>0})
             assertTrue(a.all{it.pose(1.0).x.isFinite()&&it.pose(1.0).y.isFinite()})
         }
-        assertEquals(64,TerraTrack.names.size)
+        assertEquals(68,TerraTrack.names.size)
         assertEquals(7,(0L..41L).map{TerraChaos.realm(it)}.toSet().size)
     }
     @Test fun nativeChaosHighJumpAndObstacleTraversal(){
@@ -140,6 +140,57 @@ class TerraSceneTest {
             val f=s.snapshot();assertTrue("Expanded stream failed: sector=${f.streamStart+f.checkpoint} attempts=${f.attempts}",f.streamStart>0)
             assertTrue(f.jumps>0&&f.score>0);assertEquals(1,f.hud);assertEquals(3,f.copy(hudOverride=3).hud);assertEquals(f.design,f.copy(hudOverride=3).design)
         }finally{s.close()}
+    }
+    @Test fun ultimateMeshStuntsAndFallingBridge(){
+        val d=TerraDesign(course=2,chaos=5,studio=1,ultimate=true)
+        assertEquals(d,TerraDesign.decode(d.encode()))
+        assertTrue(d.encode()<0);assertTrue(d.option(2,4).ultimate)
+        assertTrue(TerraChaos.speed(60000L,5,true,true)>TerraChaos.speed(60000L,5,true))
+        for(type in 64..67){
+            val global=(0..3000).first{TerraChaos.type(it,5,0,true,true)==type}
+            val track=TerraTrack.create(d,0,0,global)
+            val h=TerraNative.createAdvanced(track.nativeBoxes(),track.triangles(),d.radius,2f);assertTrue(h!=0L)
+            val s=FloatArray(12);val motion=FloatArray(track.moving.size*7);val bridge=FloatArray(track.breakable.size*7)
+            try{
+                TerraNative.reset(h,0f,d.radius+.035f,2.5f,s)
+                assertTrue("Native shape cast must see track",TerraNative.probe(h,0f,3f,2.5f,0f,-4f,0f,.2f)<1f)
+                assertEquals("Clear upward shape cast",1f,TerraNative.probe(h,0f,3f,2.5f,0f,4f,0f,.2f),.001f)
+                var time=0.0;var peak=0f;var reverse=false;var success=false;var fallen=false;var extremeX=0f
+                for(i in 0 until 7200){
+                    time+=1.0/120;val c=TerraPilot.command(track,d,s,time,50000L)
+                    track.motion(time,motion)
+                    if(c.guided)TerraNative.guidedStep(h,1f/120,c.ax,c.ay,c.az,motion,s)else TerraNative.step(h,1f/120,c.ax,c.az,motion,s)
+                    assertTrue(s.all{it.isFinite()});peak=max(peak,s[1]);extremeX=max(extremeX,abs(s[0]));reverse=reverse||(s[9]<-3f&&s[1]>4f)
+                    if(type==66){TerraNative.bridgePoses(h,bridge);fallen=fallen||bridge.indices.any{it%7==1&&bridge[it]<-1f}}
+                    if(s[2]>=46f&&s[1]>-1f){success=true;break}
+                    if(s[1]<-5f||abs(s[0])>12f)break
+                }
+                assertTrue("Ultimate sector ${TerraTrack.names[type]} failed z=${s[2]} peak=$peak",success)
+                if(type==64){assertTrue("Loop apex",peak>7f);assertTrue("Inverted backtracking",reverse)}
+                if(type==65){assertTrue("Corkscrew apex",peak>4f);assertTrue("Corkscrew lateral excursion",extremeX>2f)}
+                if(type==66)assertTrue("Actual released slab under gravity",fallen)
+            }finally{TerraNative.destroy(h)}
+        }
+    }
+    @Test fun ultimateCaptureAndStreaming(){
+        val s=TerraScene()
+        try{s.variant=TerraDesign(course=2,chaos=5,studio=1,ultimate=true,camera=4).encode();s.parameter=0;s.reset(0)
+            var previous=0L
+            repeat(21600){i->s.step(i.toLong(),1.0/120);if(i%60==0){val f=s.snapshot();assertTrue(f.ball.all{it.isFinite()});assertTrue(f.score>=previous);previous=f.score}}
+            val f=s.snapshot();assertTrue("Ultimate stream failed: sector=${f.streamStart+f.checkpoint} attempts=${f.attempts}",f.streamStart>0)
+            val bytes=ByteArrayOutputStream();DataOutputStream(bytes).use{f.writeUltimate(it)}
+            val restored=DataInputStream(ByteArrayInputStream(bytes.toByteArray())).use{TerraFrame.readUltimate(it)}
+            assertEquals(f.variant,restored.variant);assertArrayEquals(f.ball,restored.ball,0f);assertArrayEquals(f.bridge,restored.bridge,0f)
+        }finally{s.close()}
+    }
+    @Test fun studioEditTracks(){
+        val plan=StudioEditPlan.parse("2-5,9-13","0:4,3:2,6:0",20)
+        assertEquals(7,plan.seconds);assertEquals(60,plan.sourceFrame(0));assertEquals(149,plan.sourceFrame(89));assertEquals(270,plan.sourceFrame(90));assertEquals(389,plan.sourceFrame(209))
+        assertEquals(4,plan.cameraAt(89));assertEquals(2,plan.cameraAt(90));assertEquals(0,plan.cameraAt(180))
+        assertTrue(runCatching{StudioEditPlan.parse("4-7,5-8","",10)}.isFailure)
+        assertTrue(runCatching{StudioEditPlan.parse("0-5","6:0",10)}.isFailure)
+        val base=ShortArray(1000);assertArrayEquals(base,StudioEditPlan.mix(base,2000,24000,0,.5f,24000))
+        for(k in 1..2){val mixed=StudioEditPlan.mix(base,2000,24000,k,.5f,24000);assertTrue(mixed.any{it!=0.toShort()});assertArrayEquals(mixed,StudioEditPlan.mix(base,2000,24000,k,.5f,24000))}
     }
     @Test fun nativeChaosContinuousRun(){
         val s=TerraScene()

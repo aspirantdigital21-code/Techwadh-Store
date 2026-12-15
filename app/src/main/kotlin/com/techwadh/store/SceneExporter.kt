@@ -25,7 +25,7 @@ object SceneExporter {
     }
     val profiles=listOf(Profile(720,1280,30),Profile(720,1280,60),Profile(1080,1920,30),Profile(1080,1920,60),Profile(1440,2560,30))
     data class Request(val scene:String,val look:StudioLook,val variant:Int,val parameter:Int,val speed:Double,val layers:TextLayers.ExportLayers,
-        val profile:Profile,val seconds:Int,val mime:String,val audio:Boolean,val gain:Float,val recorded:LiveCapture.Take?=null,val terraReplayCamera:Int?=null,val trimStartSeconds:Int=0,val terraReplayHud:Int?=null)
+        val profile:Profile,val seconds:Int,val mime:String,val audio:Boolean,val gain:Float,val recorded:LiveCapture.Take?=null,val terraReplayCamera:Int?=null,val trimStartSeconds:Int=0,val terraReplayHud:Int?=null,val edit:com.techwadh.engine.StudioEditPlan?=null,val overlayTrack:Int=0,val soundtrack:Int=0,val musicGain:Float=.25f)
     data class Result(val uri:Uri,val name:String,val frames:Int,val bytes:Long)
     fun run(ctx:Context,request:Request,cancel:AtomicBoolean,progress:(Int)->Unit):Result{
         check(Build.VERSION.SDK_INT>=29){"Gallery export requires Android 10+"}
@@ -36,7 +36,9 @@ object SceneExporter {
         require(request.trimStartSeconds>=0&& (request.recorded?.let{request.trimStartSeconds+request.seconds<=it.seconds}?: (request.trimStartSeconds==0))){"Invalid clip range"}
         val estimate=(w.toLong()*h*fps/7).coerceIn(2_000_000L,35_000_000L)*request.seconds/8
         check(ctx.cacheDir.usableSpace>estimate*3+128L*1024*1024){"Not enough space for temporary and final MP4 files"}
-        val audioTimeline=if(request.audio)ConceptAudioTimeline(request.seconds,request.gain) else null
+        require(request.edit==null||request.recorded!=null&&request.edit.seconds==request.seconds&&request.edit.clips.last().end<=request.recorded.seconds)
+        require(request.overlayTrack in 0..2&&request.soundtrack in 0..2&&request.musicGain.isFinite()&&request.musicGain in 0f..1f)
+        val audioTimeline=if(request.audio||request.soundtrack!=0)ConceptAudioTimeline(request.seconds,request.gain) else null
         val file=File.createTempFile("scene-export-", ".mp4",ctx.cacheDir)
         var audioFile:File?=null;var combinedFile:File?=null
         var reader:LiveCapture.Reader?=null
@@ -87,12 +89,12 @@ object SceneExporter {
             }
             repeat(frames){i->
                 checkCancel();drain(0)
-                val recorded=reader?.at(i+request.trimStartSeconds*30)
+                val recorded=reader?.at(request.edit?.sourceFrame(i)?: (i+request.trimStartSeconds*30))
                 if(recorded==null&&i>0)s.advanceOffline(timeline.ticksPerFrame)
                 val original=recorded?.frame?:s.snapshot()
-                val frame=if(original is com.techwadh.engine.TerraFrame)original.copy(variant=original.design.copy(camera=request.terraReplayCamera?:original.design.camera).encode(),hudOverride=request.terraReplayHud?:-1) else original
-                audioTimeline?.observe(frame,timeline.timestampNs(i),request.gain*(recorded?.gain?:1f))
-                if(recorded!=null)o.update(recorded.layers)
+                val frame=if(original is com.techwadh.engine.TerraFrame)original.copy(variant=original.design.copy(camera=request.edit?.cameraAt(i)?:request.terraReplayCamera?:original.design.camera).encode(),hudOverride=request.terraReplayHud?:-1) else original
+                if(request.audio)audioTimeline?.observe(frame,timeline.timestampNs(i),request.gain*(recorded?.gain?:1f))
+                if(recorded!=null)when(request.overlayTrack){0->o.update(recorded.layers);1->o.update(request.layers);2->o.update(TextLayers.ExportLayers(emptyList(),1f))}
                 p.draw(frame,w,h,recorded?.look?:request.look,recorded?.variant?:request.variant);o.draw(frame,i)
                 check(G.glGetError()==G.GL_NO_ERROR){"OpenGL export error"}
                 check(EGLExt.eglPresentationTimeANDROID(display,surface,timeline.timestampNs(i)));check(E.eglSwapBuffers(display,surface));drain(0)
@@ -123,12 +125,12 @@ object SceneExporter {
             progress(82)
             val output=if(audioTimeline!=null){
                 val af=File.createTempFile("scene-audio-", ".mp4",ctx.cacheDir);audioFile=af
-                ExportAudio.encode(audioTimeline.totalSamples,audioTimeline.sampleRate,af,::checkCancel,audioTimeline::block)
+                ExportAudio.encode(audioTimeline.totalSamples,audioTimeline.sampleRate,af,::checkCancel){offset,count->com.techwadh.engine.StudioEditPlan.mix(audioTimeline.block(offset,count),offset,audioTimeline.sampleRate,request.soundtrack,request.musicGain,audioTimeline.totalSamples)}
                 progress(92)
                 val cf=File.createTempFile("scene-av-", ".mp4",ctx.cacheDir);combinedFile=cf
                 ExportAudio.combine(file,af,cf,::checkCancel);cf
             }else file
-            ExportAudio.validate(output,request.audio,request.seconds)
+            ExportAudio.validate(output,request.audio||request.soundtrack!=0,request.seconds)
             val retriever=MediaMetadataRetriever()
             try{retriever.setDataSource(output.absolutePath);val bitmap=retriever.getFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);checkNotNull(bitmap){"Cannot decode first frame"};bitmap.recycle()}finally{retriever.release()}
             checkCancel()

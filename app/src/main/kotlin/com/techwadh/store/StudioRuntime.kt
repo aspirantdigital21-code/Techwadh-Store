@@ -75,7 +75,7 @@ object StudioRuntime {
         if(shouldAdvance)s.advanceLive(elapsed.coerceAtLeast(0))
         var f=s.snapshot()
         if(f is TerraFrame){
-            val d=f.design;val key="${d.course}:${if(f.rankedManual)0 else 1}:${d.route}:${d.difficulty}:${f.parameter}:${d.chaos}:${d.expanded}"
+            val d=f.design;val key="${d.course}:${if(f.rankedManual)0 else 1}:${d.route}:${d.difficulty}:${f.parameter}:${d.chaos}:${d.expanded}:${d.finalCourse}"
             if(key!=terraRecordKey){saveTerraRecord();terraRecordKey=key;terraBest=terraRecords?.getLong(key,0L)?:0L;terraSaved=terraBest}
             if(d.course!=2&&d.mode!=4){val ghostKey="c${d.course}-m${d.mode}-r${d.route}-d${d.difficulty}-p${f.parameter}-s${d.size}-w${d.mass}";if(terraGhostKey!=ghostKey)loadTerraGhost(ghostKey,s);if(f.status==2)saveTerraGhost(ghostKey,s)}
             terraBest=maxOf(terraBest,f.score);val now=android.os.SystemClock.elapsedRealtime()

@@ -24,7 +24,7 @@ with zipfile.ZipFile(apk) as z:
                 assert align >= 16384 and (p_offset-vaddr)%16384 == 0, (name, align, p_offset, vaddr)
                 loads.append(align)
         assert loads, name
-        for symbol in (b"Java_com_techwadh_engine_TerraNative_create", b"Java_com_techwadh_engine_TerraNative_step", b"Java_com_techwadh_engine_TerraNative_jump", b"Java_com_techwadh_engine_TerraNative_rebase"):
+        for symbol in (b"Java_com_techwadh_engine_TerraNative_create", b"Java_com_techwadh_engine_TerraNative_step", b"Java_com_techwadh_engine_TerraNative_jump", b"Java_com_techwadh_engine_TerraNative_rebase", b"Java_com_techwadh_engine_TerraNative_createAdvanced", b"Java_com_techwadh_engine_TerraNative_rebaseAdvanced", b"Java_com_techwadh_engine_TerraNative_guidedStep", b"Java_com_techwadh_engine_TerraNative_bridgePoses", b"Java_com_techwadh_engine_TerraNative_probe"):
             assert symbol in data, (name, symbol)
         print("PASS native solver ABI, JNI exports and ELF load alignment:", name, len(data), loads)
     assert "assets/licenses/JoltPhysics.txt" in z.namelist()

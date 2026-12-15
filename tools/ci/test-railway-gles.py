@@ -577,6 +577,18 @@ for k in range(9):
     terra_pixels.append(tuple(pix[:3]))
 assert len(set(terra_pixels))>=3,terra_pixels
 print("PASS: TerraRoll instanced native mesh materials and text shader link",terra_pixels)
+bind(G,"glUniform1i",None,I,I)(loc(tp,b"uPremium"),2)
+pbr_pixels=[]
+for k in range(10):
+    attr(6,k,0,0,1)
+    bind(G,"glClear",None,U)(0x4000)
+    bind(G,"glDrawArrays",None,U,I,I)(4,0,3)
+    pix=(C.c_ubyte*4)()
+    bind(G,"glReadPixels",None,I,I,I,I,U,U,P)(8,8,1,1,0x1908,0x1401,pix)
+    assert bind(G,"glGetError",U)()==0 and max(pix[:3])>10,("Terra PBR empty",k,list(pix))
+    pbr_pixels.append(tuple(pix[:3]))
+assert len(set(pbr_pixels))>=3 and pbr_pixels[:9]!=terra_pixels,pbr_pixels
+print("PASS: Terra GGX metallic/roughness materials",pbr_pixels)
 bind(E,"eglMakeCurrent",U,P,P,P,P)(display,None,None,None)
 bind(E,"eglDestroyContext",U,P,P)(display,ctx)
 bind(E,"eglDestroySurface",U,P,P)(display,surface)

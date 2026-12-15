@@ -13,7 +13,7 @@ object LiveCapture {
     private const val LIMIT=1024L*1024*1024
     private const val RESERVE=128L*1024*1024
     data class Sample(val index:Int,val frame:Any,val look:StudioLook,val variant:Int,val layers:TextLayers.ExportLayers,val gain:Float)
-    data class Take(val file:File,val frames:Int){val seconds:Int get()=(frames+FPS-1)/FPS}
+    data class Take(val file:File,val frames:Int,val scene:String=""){val seconds:Int get()=(frames+FPS-1)/FPS}
     data class State(val active:Boolean=false,val saving:Boolean=false,val frames:Int=0,val message:String="")
     @Volatile var state=State()
         private set
@@ -21,7 +21,7 @@ object LiveCapture {
     @Volatile private var overlays:Pair<String,TextLayers.ExportLayers>?=null
     @Volatile private var gain=0.9f
     @Volatile private var enabled=true
-    private class Job(val file:File){
+    private class Job(val file:File,val scene:String){
         val queue=ArrayBlockingQueue<Sample>(24)
         @Volatile var accepting=true
         @Volatile var error:String?=null
@@ -35,12 +35,22 @@ object LiveCapture {
         val name=prefs.getString("file",null)?:return null
         if(!name.matches(Regex("take-[a-zA-Z0-9-]+[.]bin")))return null
         val f=File(ctx.filesDir,name);val n=prefs.getInt("frames",0)
-        return if(f.isFile&&n>0)Take(f,n)else null
+        return if(f.isFile&&n>0)Take(f,n,prefs.getString("scene-"+name,"").orEmpty())else null
     }
-    @Synchronized fun start(ctx:Context){
+    @Synchronized fun library(ctx:Context,scene:String):List<Take>{
+        val prefs=ctx.getSharedPreferences("capture",Context.MODE_PRIVATE)
+        val items=ctx.filesDir.listFiles()?.filter{it.isFile&&it.name.matches(Regex("take-[a-zA-Z0-9-]+[.]bin"))}?:emptyList()
+        val last=latest(ctx)
+        return items.mapNotNull{f->
+            val n=prefs.getInt("frames-"+f.name,if(last?.file==f)last.frames else 0)
+            val id=prefs.getString("scene-"+f.name,"").orEmpty()
+            if(n>0&&(id==scene||id.isEmpty()))Take(f,n,id)else null
+        }.sortedByDescending{it.file.lastModified()}
+    }
+    @Synchronized fun start(ctx:Context,scene:String=""){
         check(job==null){"A take is still being saved"}
         check(ctx.filesDir.usableSpace>RESERVE*2){"Not enough storage for recording"}
-        val context=ctx.applicationContext;val f=File.createTempFile("capture-", ".part",context.filesDir);val j=Job(f)
+        val context=ctx.applicationContext;val f=File.createTempFile("capture-", ".part",context.filesDir);val j=Job(f,scene)
         job=j;state=State(active=true,message="Recording")
         Thread({write(context,j)},"StudioCapture").start()
     }
@@ -78,10 +88,11 @@ object LiveCapture {
             val previous=latest(ctx)
             val final=File(ctx.filesDir,"take-"+java.util.UUID.randomUUID()+".bin")
             check(j.file.renameTo(final)){"Cannot finalize take"}
-            val saved=ctx.getSharedPreferences("capture",Context.MODE_PRIVATE).edit().putString("file",final.name).putInt("frames",count).commit()
+            val edit=ctx.getSharedPreferences("capture",Context.MODE_PRIVATE).edit()
+            if(previous!=null)edit.putInt("frames-"+previous.file.name,previous.frames).putString("scene-"+previous.file.name,previous.scene)
+            val saved=edit.putString("file",final.name).putInt("frames",count).putInt("frames-"+final.name,count).putString("scene-"+final.name,j.scene).commit()
             if(!saved){final.delete();error("Cannot save take metadata")}
-            // Explicit replacement was confirmed before starting; old take survives until success.
-            previous?.file?.delete()
+            // Saved takes are a non-destructive library. Never remove previous captures implicitly.
             result=State(frames=count,message=if(limitReached)"Take saved · storage safety limit" else "Take saved")
         }catch(e:Exception){result=State(message="Capture failed: "+(e.message?:e.javaClass.simpleName))}
         finally{j.file.delete();synchronized(this){if(job===j){job=null;state=result}}}
@@ -92,7 +103,7 @@ object LiveCapture {
         when(val f=s.frame){
             is SquareFrame->{o.writeByte(1);o.writeInt(f.depth);o.writeFloat(f.fraction);o.writeInt(f.palette)}
             is ParticleFrame->{o.writeByte(2);o.writeInt(f.count);o.writeFloat(f.angle);o.writeInt(f.limit);o.writeLong(f.hits);o.writeInt(f.variant);for(x in f.packed)o.writeFloat(x)}
-            is TerraFrame->{o.writeByte(18);f.write(o)}
+            is TerraFrame->{if(f.design.finalCourse){o.writeByte(19);f.writeUltimate(o)}else{o.writeByte(18);f.write(o)}}
             is OdysseyFrame->{o.writeByte(16);f.write(o)}
             is CompressionFrame->{o.writeByte(15);f.write(o)}
             is DominoFrame->{o.writeByte(if(f.version==2)14 else 13);o.writeInt(f.variant);o.writeInt(f.parameter);o.writeDouble(f.seconds);o.writeLong(f.impacts);o.writeInt(f.tone)}
@@ -117,6 +128,7 @@ object LiveCapture {
             val frame=when(input.readUnsignedByte()){
                 1->SquareFrame(input.readInt(),input.readFloat(),input.readInt())
                 2->{val n=input.readInt();check(n in 0..ParticleReactor.CAPACITY);val a=input.readFloat();val l=input.readInt();val h=input.readLong();val p=input.readInt();ParticleFrame(n,a,l,h,FloatArray(n*3){input.readFloat()},p)}
+                19->TerraFrame.readUltimate(input)
                 18->TerraFrame.read(input)
                 17->TerraFrame.read(input,false)
                 16->OdysseyFrame.read(input)

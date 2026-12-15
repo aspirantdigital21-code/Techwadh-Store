@@ -17,7 +17,7 @@ object TerraAudio{
         val speed=hypot(f.ball[7],f.ball[9]).toDouble()
         val d=f.design
         val sector=f.streamStart+(f.ball[2]/TerraTrack.sectorLength(d)).toInt().coerceAtLeast(0)
-        val type=if(d.fantasy)TerraChaos.type(sector,d.chaos,d.route,d.expanded) else -1
+        val type=if(d.fantasy)TerraChaos.type(sector,d.chaos,d.route,d.expanded,d.finalCourse) else -1
         val local=f.ball[2]%TerraTrack.sectorLength(d)
         val kind=if(f.ball[10]<.5f)1 else if(d.expanded&&type in listOf(33,46)&&local in 7f..22f)2 else if(d.expanded&&type in listOf(45,52,58,61,63))3 else 0
         val gain=if(f.status!=0||f.design.sound==2)0.0 else (speed/10.0).coerceIn(0.0,1.0)*(if(kind==1).18 else .26)*(if(f.design.sound==1).4 else 1.0)

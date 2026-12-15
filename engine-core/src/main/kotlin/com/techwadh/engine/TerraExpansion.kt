@@ -57,7 +57,7 @@ object TerraExpansion {
     fun command(track:TerraTrack,d:TerraDesign,s:FloatArray,t:Double,score:Long):TerraCommand{
         val m=track.module(s[2]);val local=s[2]-m.start;val type=m.type
         val gap=type in gaps;val dodge=type in dodges;val roll=type==56||type==57
-        val desired=if(local<5f||local>39f)TerraChaos.speed(score,d.chaos,true) else min(TerraChaos.speed(score,d.chaos,true),if(roll)15f else if(gap)12f else 12.8f)
+        val desired=if(local<5f||local>39f)TerraChaos.speed(score,d.chaos,true,d.finalCourse) else min(TerraChaos.speed(score,d.chaos,true,d.finalCourse),if(roll)15f else if(gap)12f else 12.8f)
         val v=if(type in high)11.5f else if(type==63)8.5f else if(gap)9.8f else 9.2f
         val mark=if(gap)21f else 23f
         // Compute launch lead from measured approach speed and ballistic apex.

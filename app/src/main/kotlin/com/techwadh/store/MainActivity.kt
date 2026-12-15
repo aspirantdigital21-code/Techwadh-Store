@@ -84,9 +84,9 @@ class MainActivity : Activity() {
         if(ExportJobs.status.active||LiveCapture.state.active||LiveCapture.state.saving)return
         if(surface==null){Toast.makeText(this,"OpenGL ES 3 required",Toast.LENGTH_SHORT).show();return}
         AlertDialog.Builder(this).setTitle("Record live session")
-            .setMessage("Captures actual simulation states at up to 30 FPS, including changes to design, colors, text and volume. No microphone or Android UI. Stop from System tab. A successful new take replaces the previous capture; exported MP4s are preserved. Leaving the app stops and saves the take.")
+            .setMessage("Captures actual simulation states at up to 30 FPS, including changes to design, colors, text and volume. No microphone or Android UI. Stop from System tab. Each successful take is preserved in the local library; exported MP4s are preserved. Leaving the app stops and saves the take.")
             .setNegativeButton("Cancel",null).setPositiveButton("Start"){_,_->
-                runCatching{LiveCapture.start(this)}.onSuccess{collapsed=true;panelUpdate?.invoke(true)}.onFailure{Toast.makeText(this,it.message?:"Capture failed",Toast.LENGTH_LONG).show()}
+                runCatching{LiveCapture.start(this,sceneId)}.onSuccess{collapsed=true;panelUpdate?.invoke(true)}.onFailure{Toast.makeText(this,it.message?:"Capture failed",Toast.LENGTH_LONG).show()}
             }.show()
     }
     private fun exportScene(layers:TextLayers,recorded:LiveCapture.Take?=null){
@@ -108,6 +108,13 @@ class MainActivity : Activity() {
         val trimStart=if(recorded!=null)EditText(this).apply{hint="Clip start (seconds)";inputType=android.text.InputType.TYPE_CLASS_NUMBER;setText("0");form.addView(this)}else null
         val trimEnd=if(recorded!=null)EditText(this).apply{hint="Clip end (seconds)";inputType=android.text.InputType.TYPE_CLASS_NUMBER;setText(recorded.seconds.toString());form.addView(this)}else null
         if(recorded!=null)form.addView(label("Trim is non-destructive, whole seconds. Camera and HUD can be changed without altering captured physics.",12f,muted))
+        val cuts=if(recorded!=null)EditText(this).apply{hint="Optional clip ranges: 0-5,10-20";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;form.addView(this)}else null
+        val shots=if(recorded!=null&&sceneId=="terra-roll")EditText(this).apply{hint="Camera cuts: 0:4,5:2,10:0";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;form.addView(this)}else null
+        if(shots!=null)form.addView(label("Camera numbers: 0 Chase · 1 Aerial · 2 Side · 3 Front · 4 Director. Times are output seconds.",12f,muted))
+        val overlayTrack=if(recorded!=null)selector("Text overlay track",listOf("Captured text","Current studio text","No text overlays"),0)else null
+        val soundtrack=selector("Original soundtrack track",listOf("Off","Adventure pulse","Cinematic ambience"),0)
+        val musicGain=SeekBar(this).apply{max=100;progress=25;contentDescription="Soundtrack volume"}
+        form.addView(label("Soundtrack mix volume",13f,muted));form.addView(musicGain)
         val durations=listOf(5,10,15,20,30,60,120,300,600)
         val length=if(recorded==null)selector("Duration",durations.map{if(it<60)it.toString()+" seconds" else (it/60).toString()+" minutes"}+listOf("Custom seconds"),prefs.getInt("export-duration",1)) else null
         val custom=EditText(this).apply{hint="Custom seconds (1–3600)";inputType=android.text.InputType.TYPE_CLASS_NUMBER;visibility=View.GONE};form.addView(custom)
@@ -133,10 +140,11 @@ class MainActivity : Activity() {
             val start=trimStart?.text?.toString()?.toIntOrNull()?:0
             val end=trimEnd?.text?.toString()?.toIntOrNull()
             if(recorded!=null&&(trimStart?.text?.toString()?.toIntOrNull()==null||end==null||start<0||end>recorded.seconds||end<=start)){trimEnd?.error="Choose 0 ≤ start < end ≤ "+recorded.seconds;return@setOnClickListener}
-            val seconds=if(recorded!=null)end!!-start else length?.selectedItemPosition?.let{if(it==durations.size)custom.text.toString().toIntOrNull() else durations[it]}
+            val edit=if(recorded!=null)runCatching{com.techwadh.engine.StudioEditPlan.parse(cuts?.text?.toString().orEmpty().ifBlank{"$start-$end"},shots?.text?.toString().orEmpty(),recorded.seconds)}.getOrElse{cuts?.error=it.message?:"Invalid clip or camera ranges";return@setOnClickListener}else null
+            val seconds=edit?.seconds?:length?.selectedItemPosition?.let{if(it==durations.size)custom.text.toString().toIntOrNull() else durations[it]}
             if(seconds==null||seconds !in 1..3600){custom.error="Enter 1–3600 seconds";return@setOnClickListener}
             prefs.edit().putInt("export-profile",res.selectedItemPosition).putInt("export-codec",codec.selectedItemPosition).putInt("export-duration",length?.selectedItemPosition?:1).apply()
-            val request=SceneExporter.Request(sceneId,look,selectedVariant(),parameterBar?.progress?:defaultParameter(),((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width),profiles[res.selectedItemPosition],seconds,if(codec.selectedItemPosition==0)"video/avc" else "video/hevc",audio.isChecked,gain.progress/100f,recorded,replayCamera?.selectedItemPosition?.takeIf{it>0}?.minus(1),start,replayHud?.selectedItemPosition?.takeIf{it>0})
+            val request=SceneExporter.Request(sceneId,look,selectedVariant(),parameterBar?.progress?:defaultParameter(),((speedBar?.progress?:3)+1)*0.25,layers.exportSnapshot(window.decorView.width),profiles[res.selectedItemPosition],seconds,if(codec.selectedItemPosition==0)"video/avc" else "video/hevc",audio.isChecked,gain.progress/100f,recorded,replayCamera?.selectedItemPosition?.takeIf{it>0}?.minus(1),if(edit!=null)0 else start,replayHud?.selectedItemPosition?.takeIf{it>0},edit,overlayTrack?.selectedItemPosition?:0,soundtrack.selectedItemPosition,musicGain.progress/100f)
             if(preparingExport)return@setOnClickListener
             val engine=renderer?:return@setOnClickListener
             preparingExport=true;val token=++prepareToken
@@ -249,7 +257,8 @@ class MainActivity : Activity() {
                 terraDesign=terraDesign.copy(course=2,chaos=5,mode=1,camera=4)
                 prefs.edit().putBoolean("terra-chaos-intro-v1",true).putInt("terra-design-v1",terraDesign.encode()).apply()
             }
-            if(!prefs.getBoolean("terra-studio-intro-v2",false)){if(terraDesign.fantasy)terraDesign=terraDesign.copy(studio=1);prefs.edit().putBoolean("terra-studio-intro-v2",true).putInt("terra-design-v1",terraDesign.encode()).apply()};variant=terraDesign.world
+            if(!prefs.getBoolean("terra-studio-intro-v2",false)){if(terraDesign.fantasy)terraDesign=terraDesign.copy(studio=1);prefs.edit().putBoolean("terra-studio-intro-v2",true).putInt("terra-design-v1",terraDesign.encode()).apply()}
+            if(!prefs.getBoolean("terra-ultimate-intro-v1",false)){if(terraDesign.fantasy)terraDesign=terraDesign.copy(ultimate=true,studio=maxOf(1,terraDesign.studio));prefs.edit().putBoolean("terra-ultimate-intro-v1",true).putInt("terra-design-v1",terraDesign.encode()).apply()};variant=terraDesign.world
         }
         if(sceneId=="scale-odyssey"){odysseyDesign=runCatching{OdysseyDesign.decode(prefs.getInt("odyssey-design-v1",OdysseyDesign(fruit=variant).encode()))}.getOrDefault(OdysseyDesign(fruit=variant));variant=odysseyDesign.fruit}
         if(sceneId=="chromatic-compression"){compressionDesign=runCatching{CompressionDesign.decode(prefs.getInt("compression-design-v1",CompressionDesign(mode=variant).encode()))}.getOrDefault(CompressionDesign(mode=variant));variant=compressionDesign.mode}
@@ -855,6 +864,7 @@ class MainActivity : Activity() {
         val terraControls=row();terraRow=terraControls
         action(terraControls,"TerraRoll · Customize"){terraStudio()}
         action(terraControls,"Auto experience"){choose("Auto experience",TerraDesign.choices[13],terraDesign.chaos){i->applyTerra(terraDesign.copy(chaos=i,course=2,mode=1,camera=4,studio=if(i>0)maxOf(1,terraDesign.studio) else terraDesign.studio))}}
+        action(terraControls,"Ultimate course"){applyTerra(terraDesign.copy(chaos=maxOf(1,terraDesign.chaos),course=2,mode=1,studio=maxOf(1,terraDesign.studio),ultimate=!terraDesign.ultimate))}
         action(terraControls,"Studio HUD"){choose("Studio presentation",TerraDesign.choices[14],terraDesign.studio){i->applyTerra(terraDesign.copy(studio=i))}}
         action(terraControls,"Fullscreen"){collapsed=true;updatePanel(true)}
         val terraPlay=row();terraPlayRow=terraPlay
@@ -950,7 +960,11 @@ class MainActivity : Activity() {
         val takeRow=row()
         action(takeRow,"Export saved take"){
             if(LiveCapture.state.active||LiveCapture.state.saving)Toast.makeText(this,"Stop and save first",Toast.LENGTH_SHORT).show()
-            else LiveCapture.latest(this)?.let{exportScene(textLayers,it)}?:Toast.makeText(this,"No saved take",Toast.LENGTH_SHORT).show()
+            else{
+                 val takes=LiveCapture.library(this,sceneId)
+                 if(takes.isEmpty())Toast.makeText(this,"No saved take for this concept",Toast.LENGTH_SHORT).show()
+                 else choose("Recorded take library",takes.map{java.text.SimpleDateFormat("dd MMM HH:mm",java.util.Locale.getDefault()).format(java.util.Date(it.file.lastModified()))+" · "+it.seconds+" s"},-1){i->exportScene(textLayers,takes[i])}
+             }
         }
         val gestureRow=row()
         lateinit var gestureToggle:TextView

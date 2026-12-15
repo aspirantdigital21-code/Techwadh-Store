@@ -56,14 +56,14 @@ struct World{
   auto& b=physics.GetBodyInterface();
   BodyCreationSettings s(new SphereShape(radius),RVec3(x,y,z),Quat::sIdentity(),EMotionType::Dynamic,1);
   s.mUserData=1;s.mFriction=.9f;s.mRestitution=.08f;s.mLinearDamping=.035f;s.mAngularDamping=.07f;
-  s.mAllowSleeping=false;s.mMotionQuality=EMotionQuality::LinearCast;s.mMaxLinearVelocity=24;
+  s.mAllowSleeping=false;s.mMotionQuality=EMotionQuality::LinearCast;s.mMaxLinearVelocity=32;
   s.mOverrideMassProperties=EOverrideMassProperties::CalculateInertia;s.mMassPropertiesOverride.mMass=mass;
   s.mNumVelocityStepsOverride=12;s.mNumPositionStepsOverride=4;
   ball=b.CreateAndAddBody(s,EActivation::Activate);if(ball.IsInvalid())return false;bodies.push_back(ball);physics.OptimizeBroadPhase();return true;
  }
  void reset(float x,float y,float z){auto& b=physics.GetBodyInterface();b.SetPositionAndRotation(ball,RVec3(x,y,z),Quat::sIdentity(),EActivation::Activate);b.SetLinearAndAngularVelocity(ball,Vec3::sZero(),Vec3::sZero());contacts.ground=false;}
  bool jump(float velocity){
-  if(!contacts.ground||velocity<3.f||velocity>9.5f)return false;
+  if(!contacts.ground||velocity<3.f||velocity>12.f)return false;
   auto& b=physics.GetBodyInterface();
   b.AddImpulse(ball,Vec3(0,mass*velocity,0));contacts.ground=false;return true;
  }

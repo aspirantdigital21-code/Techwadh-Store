@@ -8,11 +8,13 @@ import kotlin.random.Random
 object TerraChaos {
     val worlds=listOf("Enchanted Forest","Dragon Kingdom","Volcanic Realm","Frozen Peaks","Ancient Ruins","Cyber Realm","Cosmic Expanse")
     fun realm(sector:Long)=((sector/6)%worlds.size).toInt().coerceAtLeast(0)
-    fun speed(score:Long,profile:Int):Float{
+    fun speed(score:Long,profile:Int,expanded:Boolean=false):Float{
         val base=when(profile){2->10f;3->8.5f;4->10.5f;6->8f;else->9f}
-        return (base+(21.5f-base)*(1-exp(-score.coerceAtLeast(0).toDouble()/18000.0)).toFloat()).coerceAtMost(21.5f)
+        val limit=if(expanded)27f else 21.5f
+        return (base+(limit-base)*(1-exp(-score.coerceAtLeast(0).toDouble()/18000.0)).toFloat()).coerceAtMost(limit)
     }
-    fun type(global:Int,profile:Int,seed:Int):Int{
+    fun type(global:Int,profile:Int,seed:Int,expanded:Boolean=false):Int{
+        if(expanded&&global>=0){if(global<8)return listOf(40,41,44,49,24,29,52,63)[global];val rng=Random(global*16777619+seed*997+profile*31);return if(rng.nextInt(5)==0)24+rng.nextInt(16) else 40+rng.nextInt(24)}
         if(global<6)return listOf(24,29,25,28,31,26)[global.coerceAtLeast(0)]
         val random=Random(global*16777619+seed*997+profile*31)
         val pool=when(profile){3->listOf(28,29,30,33,36,39,24,37);2->listOf(24,25,30,31,32,35,37,38);else->(24..39).toList()}
@@ -22,6 +24,7 @@ object TerraChaos {
         return selected[random.nextInt(selected.size)]
     }
     fun geometry(type:Int,s:Float,phase:Float):List<TerraBox>{
+        if(type>=40)return TerraExpansion.geometry(type,s,phase)
         val b=ArrayList<TerraBox>()
         fun box(x:Float,y:Float,z:Float,hx:Float,hy:Float,hz:Float,mat:Int=0,motion:Int=0,amp:Float=0f,rate:Float=.9f,friction:Float=.9f,qx:Float=0f,qw:Float=1f){
             b.add(TerraBox(TerraPose(x,y,s+z,qx=qx,qw=qw),hx,hy,hz,mat,motion,phase,amp,rate,friction))
@@ -54,7 +57,8 @@ object TerraChaos {
     }
     fun command(track:TerraTrack,d:TerraDesign,s:FloatArray,t:Double,score:Long):TerraCommand{
         val m=track.module(s[2]);val local=s[2]-m.start;val vz=s[9];val vx=s[7]
-        val target=speed(score,d.chaos)
+        if(m.type>=40)return TerraExpansion.command(track,d,s,t,score)
+        val target=speed(score,d.chaos,d.expanded)
         val gap=m.type in listOf(28,33,36,39)
         val dodge=m.type in listOf(25,27,32)
         val high=m.type in listOf(29,30,33,39)

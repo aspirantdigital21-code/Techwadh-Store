@@ -15,13 +15,22 @@ object TerraAudio{
     data class Motion(val kind:Int,val rate:Double,val gain:Double)
     fun motion(f:TerraFrame):Motion{
         val speed=hypot(f.ball[7],f.ball[9]).toDouble()
-        val kind=if(f.ball[10]<.5f)1 else 0
+        val d=f.design
+        val sector=f.streamStart+(f.ball[2]/TerraTrack.sectorLength(d)).toInt().coerceAtLeast(0)
+        val type=if(d.fantasy)TerraChaos.type(sector,d.chaos,d.route,d.expanded) else -1
+        val local=f.ball[2]%TerraTrack.sectorLength(d)
+        val kind=if(f.ball[10]<.5f)1 else if(d.expanded&&type in listOf(33,46)&&local in 7f..22f)2 else if(d.expanded&&type in listOf(45,52,58,61,63))3 else 0
         val gain=if(f.status!=0||f.design.sound==2)0.0 else (speed/10.0).coerceIn(0.0,1.0)*(if(kind==1).18 else .26)*(if(f.design.sound==1).4 else 1.0)
         return Motion(kind,(.65+speed*.10).coerceIn(.65,1.8),gain)
     }
     // Two-second periodic original rolling and wind textures, seamless loops.
     fun motionSample(t:Double,kind:Int):Int{
-        val u=2*PI*t;val wave=if(kind==0)(sin(43*u)+.38*sin(79*u)+.27*sin(137*u))*(.6+.4*sin(7*u)) else (sin(97*u)+.45*sin(173*u)+.3*sin(251*u))*(.6+.4*sin(3*u))
+        val u=2*PI*t;val wave=when(kind){
+            0->(sin(43*u)+.38*sin(79*u)+.27*sin(137*u))*(.6+.4*sin(7*u))
+            1->(sin(97*u)+.45*sin(173*u)+.3*sin(251*u))*(.6+.4*sin(3*u))
+            2->(sin(311*u)+.43*sin(613*u)+.26*sin(947*u))*(.64+.36*sin(11*u))*.65
+            else->(sin(31*u)+.4*sin(53*u)+.32*sin(109*u)+.24*sin(211*u))*(.72+.28*sin(13*u))
+        }
         return (wave*4900).toInt().coerceIn(-16000,16000)
     }
     fun motionPcm(k:Int)=ShortArray(RATE*2){motionSample(it.toDouble()/RATE,k).toShort()}

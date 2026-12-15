@@ -35,7 +35,7 @@ class StudioSound(context:Context) {
     private val odysseyIds=IntArray(8)
     private val terraIds=IntArray(4)
     private val terraMotionPool=SoundPool.Builder().setMaxStreams(1).setAudioAttributes(attrs).build()
-    private val terraMotionIds=IntArray(2);private val terraMotionLoaded=HashSet<Int>()
+    private val terraMotionIds=IntArray(4);private val terraMotionLoaded=HashSet<Int>()
     private var terraMotionStream=0;private var terraMotionKind=-1;private var terraMotionLast=0L
     @Volatile private var terraMotionWanted:TerraAudio.Motion?=null
     private var terraLast=0L

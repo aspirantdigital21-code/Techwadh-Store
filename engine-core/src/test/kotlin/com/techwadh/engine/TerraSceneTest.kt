@@ -61,7 +61,7 @@ class TerraSceneTest {
             assertTrue(a.isNotEmpty());assertTrue(a.all{it.hx>0&&it.hy>0&&it.hz>0})
             assertTrue(a.all{it.pose(1.0).x.isFinite()&&it.pose(1.0).y.isFinite()})
         }
-        assertEquals(40,TerraTrack.names.size)
+        assertEquals(64,TerraTrack.names.size)
         assertEquals(7,(0L..41L).map{TerraChaos.realm(it)}.toSet().size)
     }
     @Test fun nativeChaosHighJumpAndObstacleTraversal(){
@@ -93,6 +93,53 @@ class TerraSceneTest {
                 if(type==29)assertTrue("Mega jump must exceed 3m",peak>3f)
             }
         }
+    }
+    @Test fun expansionCatalogAndNativeTraversal(){
+        val d=TerraDesign(course=2,chaos=5,studio=1)
+        val maxDesign=TerraDesign.decode(TerraDesign.choices.fold(1L){a,b->a*b.size}.minus(1).toInt())
+        assertEquals(maxDesign,TerraDesign.decode(maxDesign.encode()))
+        for(studio in 0..3){val v=d.copy(studio=studio);assertEquals(v,TerraDesign.decode(v.encode()))}
+        assertTrue(TerraChaos.speed(60000,5,true)>TerraChaos.speed(60000,5))
+        val a=TerraTrack.create(d,0,0,0);val b=TerraTrack.create(d,0,0,3)
+        for(i in 0..2){assertEquals(a.modules[i+3].type,b.modules[i].type);assertEquals(a.modules[i+3].phase,b.modules[i].phase,0f)}
+        for(type in 40..63){
+            val global=(0..3000).first{TerraChaos.type(it,d.chaos,d.route,true)==type}
+            val track=TerraTrack.create(d,0,0,global)
+            assertTrue(track.boxes.all{it.hx>0&&it.hy>0&&it.hz>0})
+            for(score in listOf(0L,60000L)){
+                var success=false;var furthest=0f;var peak=0f
+                for(attempt in 0..2){
+                    if(success)break
+                    val h=TerraNative.create(track.nativeBoxes(),d.radius,2f);assertTrue(h!=0L)
+                    val s=FloatArray(12);val motion=FloatArray(track.moving.size*7)
+                    try{
+                        TerraNative.reset(h,0f,d.radius+.035f,2.5f,s)
+                        var time=0.0;var jumped=false
+                        repeat(attempt*120){time+=1.0/120;track.motion(time,motion);TerraNative.step(h,1f/120,0f,0f,motion,s)}
+                        for(i in 0 until 3600){
+                            time+=1.0/120;val c=TerraPilot.command(track,d,s,time,score)
+                            if(c.jump&&!jumped&&TerraNative.jump(h,c.jumpVelocity))jumped=true
+                            track.motion(time,motion);TerraNative.step(h,1f/120,c.ax,c.az,motion,s)
+                            assertTrue(s.all{it.isFinite()});furthest=max(furthest,s[2]);peak=max(peak,s[1])
+                            if(s[2]>=46f&&s[1]>-1f){success=true;break}
+                            if(s[1]<-5f||abs(s[0])>10f)break
+                        }
+                    }finally{TerraNative.destroy(h)}
+                }
+                assertTrue("Expansion sector ${TerraTrack.names[type]}, score=$score, z=$furthest peak=$peak",success)
+                if(type==44)assertTrue("Sky vault must exceed 4m",peak>4f)
+            }
+        }
+    }
+    @Test fun expansionContinuousRun(){
+        val s=TerraScene()
+        try{
+            s.variant=TerraDesign(course=2,chaos=5,studio=1,camera=4).encode();s.parameter=0;s.reset(0)
+            var previous=0L
+            repeat(21600){i->s.step(i.toLong(),1.0/120);if(i%60==0){val f=s.snapshot();assertTrue(f.automatic&&f.ball.all{it.isFinite()});assertTrue(f.score>=previous);previous=f.score}}
+            val f=s.snapshot();assertTrue("Expanded stream failed: sector=${f.streamStart+f.checkpoint} attempts=${f.attempts}",f.streamStart>0)
+            assertTrue(f.jumps>0&&f.score>0);assertEquals(1,f.hud);assertEquals(3,f.copy(hudOverride=3).hud);assertEquals(f.design,f.copy(hudOverride=3).design)
+        }finally{s.close()}
     }
     @Test fun nativeChaosContinuousRun(){
         val s=TerraScene()

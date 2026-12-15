@@ -25,7 +25,7 @@ object SceneExporter {
     }
     val profiles=listOf(Profile(720,1280,30),Profile(720,1280,60),Profile(1080,1920,30),Profile(1080,1920,60),Profile(1440,2560,30))
     data class Request(val scene:String,val look:StudioLook,val variant:Int,val parameter:Int,val speed:Double,val layers:TextLayers.ExportLayers,
-        val profile:Profile,val seconds:Int,val mime:String,val audio:Boolean,val gain:Float,val recorded:LiveCapture.Take?=null,val terraReplayCamera:Int?=null)
+        val profile:Profile,val seconds:Int,val mime:String,val audio:Boolean,val gain:Float,val recorded:LiveCapture.Take?=null,val terraReplayCamera:Int?=null,val trimStartSeconds:Int=0,val terraReplayHud:Int?=null)
     data class Result(val uri:Uri,val name:String,val frames:Int,val bytes:Long)
     fun run(ctx:Context,request:Request,cancel:AtomicBoolean,progress:(Int)->Unit):Result{
         check(Build.VERSION.SDK_INT>=29){"Gallery export requires Android 10+"}
@@ -33,6 +33,7 @@ object SceneExporter {
         val (w,h,fps)=request.profile;val mime=request.mime
         val timeline=ExportTimeline(fps,request.seconds);val frames=timeline.frames
         require(request.recorded==null||fps==30){"Recorded sessions export at 30 FPS"}
+        require(request.trimStartSeconds>=0&& (request.recorded?.let{request.trimStartSeconds+request.seconds<=it.seconds}?: (request.trimStartSeconds==0))){"Invalid clip range"}
         val estimate=(w.toLong()*h*fps/7).coerceIn(2_000_000L,35_000_000L)*request.seconds/8
         check(ctx.cacheDir.usableSpace>estimate*3+128L*1024*1024){"Not enough space for temporary and final MP4 files"}
         val audioTimeline=if(request.audio)ConceptAudioTimeline(request.seconds,request.gain) else null
@@ -86,10 +87,10 @@ object SceneExporter {
             }
             repeat(frames){i->
                 checkCancel();drain(0)
-                val recorded=reader?.at(i)
+                val recorded=reader?.at(i+request.trimStartSeconds*30)
                 if(recorded==null&&i>0)s.advanceOffline(timeline.ticksPerFrame)
                 val original=recorded?.frame?:s.snapshot()
-                val frame=if(original is com.techwadh.engine.TerraFrame&&request.terraReplayCamera!=null)original.copy(variant=original.design.copy(camera=request.terraReplayCamera).encode()) else original
+                val frame=if(original is com.techwadh.engine.TerraFrame)original.copy(variant=original.design.copy(camera=request.terraReplayCamera?:original.design.camera).encode(),hudOverride=request.terraReplayHud?:-1) else original
                 audioTimeline?.observe(frame,timeline.timestampNs(i),request.gain*(recorded?.gain?:1f))
                 if(recorded!=null)o.update(recorded.layers)
                 p.draw(frame,w,h,recorded?.look?:request.look,recorded?.variant?:request.variant);o.draw(frame,i)

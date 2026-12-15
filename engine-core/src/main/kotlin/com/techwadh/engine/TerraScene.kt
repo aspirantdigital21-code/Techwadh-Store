@@ -16,9 +16,9 @@ internal object TerraNative {
     external fun step(handle:Long,dt:Float,ax:Float,az:Float,motion:FloatArray,out:FloatArray)
 }
 data class TerraDesign(val world:Int=0,val mode:Int=1,val camera:Int=0,val skin:Int=0,val size:Int=1,
-    val mass:Int=1,val personality:Int=0,val quality:Int=1,val sound:Int=0,val route:Int=0,val course:Int=0,val difficulty:Int=0,val controls:Int=0,val chaos:Int=0){
+    val mass:Int=1,val personality:Int=0,val quality:Int=1,val sound:Int=0,val route:Int=0,val course:Int=0,val difficulty:Int=0,val controls:Int=0,val chaos:Int=0,val studio:Int=0){
     companion object {
-        val titles=listOf("World","Controller","Camera","Ball skin","Radius","Mass","Pilot personality","Quality","Sound","Course seed","Course type","Difficulty","Controls","Auto experience")
+        val titles=listOf("World","Controller","Camera","Ball skin","Radius","Mass","Pilot personality","Quality","Sound","Course seed","Course type","Difficulty","Controls","Auto experience","Studio presentation")
         val choices=listOf(listOf("Tulip Valley","Blossom Forest","Tropical Islands","Alpine Peaks","Desert Canyon","Cyber City","Floating Kingdom","Cosmic Expedition"),
             listOf("Adventure manual","Auto Pilot","Assisted play","Cinematic cruise","Procedural rounds"),
             listOf("Chase","Aerial","Side cinematic","Front reverse","Director"),
@@ -26,19 +26,20 @@ data class TerraDesign(val world:Int=0,val mode:Int=1,val camera:Int=0,val skin:
             listOf("Small","Standard","Large"),listOf("Light","Standard","Heavy"),
             listOf("Smooth","Cautious","Aggressive","Speed"),
             listOf("Performance","Balanced","High"),listOf("Original effects","Quiet","Off"),
-            listOf("Classic","Amber","Jade","Azure","Violet","Gold"),listOf("Classic adventure","Stunt challenge","True endless"),listOf("Normal","Easy","Expert"),listOf("Drag joystick","Tilt steering"),listOf("Legacy studio","Auto Adventure","Hyper Rush","Mega Stunt","Impossible Track","Infinite Chaos","Cinematic Auto"))
+            listOf("Classic","Amber","Jade","Azure","Violet","Gold"),listOf("Classic adventure","Stunt challenge","True endless"),listOf("Normal","Easy","Expert"),listOf("Drag joystick","Tilt steering"),listOf("Legacy studio","Auto Adventure","Hyper Rush","Mega Stunt","Impossible Track","Infinite Chaos","Cinematic Auto"),listOf("Original fantasy","Director HUD","Minimal HUD","Clean footage"))
         val radii=floatArrayOf(.46f,.55f,.64f);val masses=floatArrayOf(1f,2f,4f)
         val lengths=intArrayOf(6,8,10,12,14)
         private val limit=choices.fold(1L){a,b->a*b.size}
         fun valid(v:Int)=v>=0&&v.toLong()<limit
-        fun decode(v:Int):TerraDesign{require(valid(v));var k=v;val a=IntArray(choices.size){i->val q=k%choices[i].size;k/=choices[i].size;q};return TerraDesign(a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7],a[8],a[9],a[10],a[11],a[12],a[13])}
+        fun decode(v:Int):TerraDesign{require(valid(v));var k=v;val a=IntArray(choices.size){i->val q=k%choices[i].size;k/=choices[i].size;q};return TerraDesign(a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7],a[8],a[9],a[10],a[11],a[12],a[13],a[14])}
     }
-    fun values()=intArrayOf(world,mode,camera,skin,size,mass,personality,quality,sound,route,course,difficulty,controls,chaos)
+    fun values()=intArrayOf(world,mode,camera,skin,size,mass,personality,quality,sound,route,course,difficulty,controls,chaos,studio)
     init{require(values().withIndex().all{(i,v)->v in choices[i].indices})}
     fun encode():Int{var n=0L;var s=1L;for((i,v) in values().withIndex()){n+=v*s;s*=choices[i].size};return n.toInt()}
     fun option(i:Int,v:Int):TerraDesign{require(i in choices.indices&&v in choices[i].indices);val a=values();a[i]=v;var n=0L;var s=1L;for((j,q) in a.withIndex()){n+=q*s;s*=choices[j].size};return decode(n.toInt())}
     val radius get()=radii[size]
     val fantasy get()=chaos>0&&course==2
+    val expanded get()=fantasy&&studio>0
 }
 data class TerraPose(val x:Float,val y:Float,val z:Float,val qx:Float=0f,val qy:Float=0f,val qz:Float=0f,val qw:Float=1f)
 data class TerraBox(val base:TerraPose,val hx:Float,val hy:Float,val hz:Float,val material:Int,
@@ -54,6 +55,7 @@ data class TerraBox(val base:TerraPose,val hx:Float,val hy:Float,val hz:Float,va
             5->base.copy(y=base.y+amplitude*sin(a).toFloat())
             6->base.copy(x=base.x+amplitude*sin(a).toFloat(),y=base.y+.12f*sin(a*2).toFloat())
             7->base.copy(qy=sin(a*.5).toFloat(),qw=cos(a*.5).toFloat())
+            8->base.copy(y=base.y-amplitude*(.5+.5*sin(a)).toFloat())
             else->base
         }
     }
@@ -63,7 +65,7 @@ class TerraTrack private constructor(val modules:List<TerraModule>,val boxes:Lis
     companion object{
         const val LENGTH=24f
         fun sectorLength(d:TerraDesign)=if(d.fantasy)48f else LENGTH
-        val names=listOf("Slalom","Pendulum","Downhill / uphill","Twin rails","Moving bridge","Launch gap","Rotating bridge","Sliding gate","Narrow path","Lift transfer","Banked deck","Finish approach","Jump hurdle","Twin hurdles","Wide leap","Moving hurdle","Ice deck","Rough climb","Speed strip","S-bend deck","High bridge","Stepping gap","Swing gate","Banked slalom","Dragon fire sweep","Titan stomp","Serpent strike","Spider gate","Twin lava jumps","Mega high hurdle","Triple staggered wall","Rotating blade","Falling pillars","Ice canyon leap","Rising platform gate","Cyber laser sweep","Twin narrow islands","Dragon tail","Ancient arch maze","Volcanic mega ramp")
+        val names=listOf("Slalom","Pendulum","Downhill / uphill","Twin rails","Moving bridge","Launch gap","Rotating bridge","Sliding gate","Narrow path","Lift transfer","Banked deck","Finish approach","Jump hurdle","Twin hurdles","Wide leap","Moving hurdle","Ice deck","Rough climb","Speed strip","S-bend deck","High bridge","Stepping gap","Swing gate","Banked slalom","Dragon fire sweep","Titan stomp","Serpent strike","Spider gate","Twin lava jumps","Mega high hurdle","Triple staggered wall","Rotating blade","Falling pillars","Ice canyon leap","Rising platform gate","Cyber laser sweep","Twin narrow islands","Dragon tail","Ancient arch maze","Volcanic mega ramp")+TerraExpansion.names
         fun create(d:TerraDesign,parameter:Int,round:Int,streamStart:Int=0):TerraTrack{
             require(parameter in TerraDesign.lengths.indices)
             val count=TerraDesign.lengths[parameter];val length=sectorLength(d)
@@ -81,7 +83,7 @@ class TerraTrack private constructor(val modules:List<TerraModule>,val boxes:Lis
             for(i in 0 until count){
                 val s=i*length;val global=streamStart+i
                 val localRng=Random(d.route*887+global*16777619)
-                val type=if(d.fantasy)TerraChaos.type(global,d.chaos,d.route) else if(d.course==2){if(global==0)11 else if(global<3)listOf(12,18)[global-1] else if(global<6)listOf(0,16,5)[global-3] else localRng.nextInt(if(d.difficulty==2)24 else 22)}else types[i]
+                val type=if(d.fantasy)TerraChaos.type(global,d.chaos,d.route,d.expanded) else if(d.course==2){if(global==0)11 else if(global<3)listOf(12,18)[global-1] else if(global<6)listOf(0,16,5)[global-3] else localRng.nextInt(if(d.difficulty==2)24 else 22)}else types[i]
                 val phase=if(d.course==2)localRng.nextFloat()*6.28f else if(d.route==0&&round==0)0f else rng.nextFloat()*6.28f
                 m.add(TerraModule(type,s,phase))
                 if(d.fantasy){b.addAll(TerraChaos.geometry(type,s,phase));continue}
@@ -154,6 +156,7 @@ class TerraScore {
     fun stunt(meters:Long):Boolean{if(meters-lastStunt<5)return false;lastStunt=meters;add(40L*combo);return true}
     fun checkpoint(){add(100L*combo)}
     fun challenge(){add(150L*combo)}
+    fun nearMiss(){add(75L*combo)}
     fun finish(){add(500L*combo)}
     fun fall(){combo=1}
     fun shift(modules:Int){require(modules in 0..20);mask=mask ushr (modules*3)}
@@ -215,8 +218,9 @@ object TerraPilot{
 }
 data class TerraFrame(val variant:Int,val parameter:Int,val round:Int,val seconds:Double,
     val ball:FloatArray,val camera:FloatArray,val checkpoint:Int,val attempts:Int,val events:Long,val cue:Int,
-    val status:Int,val automatic:Boolean,val ghost:FloatArray,val streamStart:Int=0,val score:Long=0,val distance:Long=0,val coins:Int=0,val combo:Int=1,val collected:Long=0,val energy:Float=100f,val bestScore:Long=0,val jumps:Int=0,val lives:Int=3,val rankedManual:Boolean=false,val boosting:Boolean=false,val directorBlend:Float=0f){
+    val status:Int,val automatic:Boolean,val ghost:FloatArray,val streamStart:Int=0,val score:Long=0,val distance:Long=0,val coins:Int=0,val combo:Int=1,val collected:Long=0,val energy:Float=100f,val bestScore:Long=0,val jumps:Int=0,val lives:Int=3,val rankedManual:Boolean=false,val boosting:Boolean=false,val directorBlend:Float=0f,val hudOverride:Int=-1){
     val design get()=TerraDesign.decode(variant)
+    val hud get()=if(hudOverride in 1..3)hudOverride else design.studio
     val label get()=(if(design.course!=0)"Score "+score+" · " else "")+when(status){1->"Fell · Retry checkpoint";2->"Course complete · "+attempts+" attempts";3->"Game over · New run";else->(if(automatic)"Auto" else "Manual")+" · "+(if(design.course==2)"Sector "+(streamStart.toLong()+checkpoint+1) else (checkpoint+1).toString()+"/"+TerraDesign.lengths[parameter])+" · "+((hypot(ball[7],ball[9])*3.6f).toInt())+" km/h"}
     fun write(o:DataOutputStream){o.writeInt(variant);o.writeInt(parameter);o.writeInt(round);o.writeDouble(seconds);for(v in ball)o.writeFloat(v);for(v in camera)o.writeFloat(v);o.writeInt(checkpoint);o.writeInt(attempts);o.writeLong(events);o.writeInt(cue);o.writeInt(status);o.writeBoolean(automatic);o.writeInt(ghost.size);for(v in ghost)o.writeFloat(v);o.writeInt(streamStart);o.writeLong(score);o.writeLong(distance);o.writeInt(coins);o.writeInt(combo);o.writeLong(collected);o.writeFloat(energy);o.writeLong(bestScore);o.writeInt(jumps);o.writeInt(lives);o.writeBoolean(rankedManual);o.writeBoolean(boosting);o.writeFloat(directorBlend)}
     companion object{
@@ -245,7 +249,7 @@ class TerraScene:Scene<TerraFrame>{
     override val descriptor=SceneDescriptor("terra-roll","TerraRoll",1)
     var variant=TerraDesign().encode()
         set(v){require(TerraDesign.valid(v));if(v==field)return;val old=d;field=v;d=TerraDesign.decode(v)
-            if(old.size!=d.size||old.mass!=d.mass||old.route!=d.route||old.course!=d.course||old.difficulty!=d.difficulty||old.chaos!=d.chaos)reset(0)
+            if(old.size!=d.size||old.mass!=d.mass||old.route!=d.route||old.course!=d.course||old.difficulty!=d.difficulty||old.chaos!=d.chaos||old.expanded!=d.expanded)reset(0)
             else if(old.mode!=d.mode){manual=false;inputX=0f;inputZ=0f;brake=false;boostHeld=false;rankedManual=false;ghostEligible=false;best=emptyList();bestTime=Double.POSITIVE_INFINITY}}
     var parameter=2
         set(v){require(v in TerraDesign.lengths.indices);if(v!=field){field=v;reset(0)}}
@@ -260,6 +264,7 @@ class TerraScene:Scene<TerraFrame>{
     private var boostHeld=false;private var airTime=0.0;private var jumped=false;private var grounded=false;private var autoJumpKey=-1L
     private var roundOffset=0L
     private var lastChaosClear=-1L
+    private var lastNearMiss=-1L
     private var lives=3;private var rankedManual=false;private var ghostEligible=true;private var boosting=false;private var directorBlend=0f
     private fun initialLives()=when(d.difficulty){1->5;2->1;else->3}
     private fun failRun(){ledger.fall();hold=0.0;boosting=false;if(d.course==2&&!d.fantasy&&d.mode in listOf(0,2)){lives=(lives-1).coerceAtLeast(0);status=if(lives==0)3 else 1}else status=1;emit(2)}
@@ -289,7 +294,7 @@ class TerraScene:Scene<TerraFrame>{
         camera[0]=state[0];camera[1]=state[1];camera[2]=state[2]
         bestZ=state[2];stuck=0.0;hold=0.0;status=0;lastContacts=state[11];jumpQueued=0.0;cooldown=0.0;boostHeld=false;boosting=false;directorBlend=0f;airTime=0.0;jumped=false;grounded=false;autoJumpKey=-1L
     }
-    override fun reset(seed:Long){d=TerraDesign.decode(variant);streamStart=0;roundOffset=0;ledger=TerraScore();jumps=0;lastChaosClear=-1L;lives=initialLives();rankedManual=d.mode==0&&!d.fantasy;ghostEligible=true;round=0;time=0.0;accumulator=0.0;checkpoint=0;attempts=1;events=0;cue=0;manual=false;inputX=0f;inputZ=0f;brake=false;run.clear();best=emptyList();bestTime=Double.POSITIVE_INFINITY;runTime=0.0;ghostTimer=0.0;open()}
+    override fun reset(seed:Long){d=TerraDesign.decode(variant);streamStart=0;roundOffset=0;ledger=TerraScore();jumps=0;lastChaosClear=-1L;lastNearMiss=-1L;lives=initialLives();rankedManual=d.mode==0&&!d.fantasy;ghostEligible=true;round=0;time=0.0;accumulator=0.0;checkpoint=0;attempts=1;events=0;cue=0;manual=false;inputX=0f;inputZ=0f;brake=false;run.clear();best=emptyList();bestTime=Double.POSITIVE_INFINITY;runTime=0.0;ghostTimer=0.0;open()}
     fun input(x:Float,z:Float,active:Boolean,braking:Boolean=false){if(d.fantasy)return;inputX=x.coerceIn(-1f,1f);inputZ=z.coerceIn(-1f,1f);manual=active;brake=braking}
     fun retry(){if(handle==0L)return;if(status==3){reset(0);return};if(d.course==2&&status==0&&d.mode in listOf(0,2)){failRun();if(status==3)return};val completed=status==2;if(completed){checkpoint=0;roundOffset=0;ledger=TerraScore();jumps=0;lives=initialLives();rankedManual=d.mode==0;ghostEligible=true;runTime=0.0;ghostTimer=0.0;run.clear()};attempts++;ledger.fall();spawn(checkpoint);emit(2)}
     private fun automatic()=d.fantasy||d.mode!=0&&!manual
@@ -334,6 +339,7 @@ class TerraScene:Scene<TerraFrame>{
             jumped=false;airTime=0.0
         }
         grounded=nowGround
+        if(d.expanded){val global=streamStart.toLong()+(module.start/track.length).toLong();if(global>lastNearMiss&&TerraExpansion.nearMiss(track,state,time,d.radius)){lastNearMiss=global;ledger.nearMiss();emit(1)}}
         if(d.fantasy&&nowGround&&z-module.start>37f){val global=streamStart.toLong()+(module.start/track.length).toLong();if(global>lastChaosClear){lastChaosClear=global;ledger.challenge();emit(1)}}
         val cinematic=if(!nowGround&&state[1]>1.05f)1f else 0f;directorBlend+=(cinematic-directorBlend)*(1-exp(-dt*4)).toFloat()
         if(d.course!=0)for(p in track.pickups){

@@ -186,6 +186,7 @@ class MainActivity : Activity() {
     private var odysseyDesign=OdysseyDesign()
     private var terraDesign=TerraDesign()
     private var terraRow:View?=null
+    private var commonVariantRow:View?=null
     private var terraPlayRow:View?=null
     private var terraArcadeRow:View?=null
     private var terraTouch=false
@@ -253,12 +254,10 @@ class MainActivity : Activity() {
         railWorld=prefs.getInt("rail-world-v4",0).coerceIn(0,6)
         if(sceneId=="terra-roll"){
             terraDesign=runCatching{TerraDesign.decode(prefs.getInt("terra-design-v1",TerraDesign(world=variant).encode()))}.getOrDefault(TerraDesign(world=variant))
-            if(!prefs.getBoolean("terra-chaos-intro-v1",false)){
-                terraDesign=terraDesign.copy(course=2,chaos=5,mode=1,camera=4)
-                prefs.edit().putBoolean("terra-chaos-intro-v1",true).putInt("terra-design-v1",terraDesign.encode()).apply()
-            }
-            if(!prefs.getBoolean("terra-studio-intro-v2",false)){if(terraDesign.fantasy)terraDesign=terraDesign.copy(studio=1);prefs.edit().putBoolean("terra-studio-intro-v2",true).putInt("terra-design-v1",terraDesign.encode()).apply()}
-            if(!prefs.getBoolean("terra-ultimate-intro-v1",false)){if(terraDesign.fantasy)terraDesign=terraDesign.copy(ultimate=true,studio=maxOf(1,terraDesign.studio));prefs.edit().putBoolean("terra-ultimate-intro-v1",true).putInt("terra-design-v1",terraDesign.encode()).apply()};variant=terraDesign.world
+            val first=!prefs.getBoolean("terra-single-run-v1",false)
+            terraDesign=com.techwadh.engine.TerraContinuous.normalize(terraDesign.copy(studio=if(first)2 else terraDesign.studio,quality=if(first)0 else terraDesign.quality,route=0))
+            prefs.edit().putBoolean("terra-single-run-v1",true).putInt("terra-design-v1",terraDesign.encode()).apply()
+            variant=terraDesign.world
         }
         if(sceneId=="scale-odyssey"){odysseyDesign=runCatching{OdysseyDesign.decode(prefs.getInt("odyssey-design-v1",OdysseyDesign(fruit=variant).encode()))}.getOrDefault(OdysseyDesign(fruit=variant));variant=odysseyDesign.fruit}
         if(sceneId=="chromatic-compression"){compressionDesign=runCatching{CompressionDesign.decode(prefs.getInt("compression-design-v1",CompressionDesign(mode=variant).encode()))}.getOrDefault(CompressionDesign(mode=variant));variant=compressionDesign.mode}
@@ -272,7 +271,9 @@ class MainActivity : Activity() {
     private fun fantasyClock()=sceneId=="terra-roll"&&terraDesign.fantasy
     private fun speedCaption(speed:Double)=if(fantasyClock())"Playback · $speed× (score controls ball speed)" else "Speed $speed×"
     private fun refreshDesign(){
-        speedBar?.let{bar->bar.max=if(fantasyClock())3 else 7;speedText?.text=speedCaption((bar.progress+1)*.25)}
+        val single=sceneId=="terra-roll"
+        for(v in listOf(parameterBar,parameterText,speedBar,speedText,commonVariantRow))v?.visibility=if(single)View.GONE else View.VISIBLE
+        speedBar?.let{bar->bar.max=if(single)3 else 7;if(single)bar.progress=3;speedText?.text=speedCaption((bar.progress+1)*.25)}
         designSummary?.text=if(sceneId=="cube-continuum"&&variant!=5)
             variants()[variant]+" · "+ShapeDesign.materials[shapeDesign.material]+" · "+ShapeDesign.patterns[shapeDesign.pattern]+" · "+ShapeDesign.modes[shapeDesign.mode]
             else if(sceneId=="helix-railway")(RailWorlds.get(railWorld)?.name?.plus(" · ")?:"")+RailDesign.routes[railRoute]+" · "+RailDesign.cameras[railCamera]+" · "+RailDesign.engines[railEngine]+" · "+RailDesign.lengths[railLength]+" · "+RailDesign.stocks[railStock] else "Design · "+variants()[variant]
@@ -281,7 +282,7 @@ class MainActivity : Activity() {
         terraRow?.visibility=if(sceneId=="terra-roll")View.VISIBLE else View.GONE
         terraPlayRow?.visibility=if(sceneId=="terra-roll"&&!terraDesign.fantasy)View.VISIBLE else View.GONE
         terraArcadeRow?.visibility=if(sceneId=="terra-roll"&&!terraDesign.fantasy)View.VISIBLE else View.GONE
-        if(sceneId=="terra-roll"){designSummary?.text=if(terraDesign.fantasy)TerraDesign.choices[13][terraDesign.chaos]+" · Score-driven endless" else TerraDesign.choices[0][terraDesign.world]+" · "+TerraDesign.choices[1][terraDesign.mode]+" · "+TerraDesign.choices[10][terraDesign.course];terraModeLabel?.text=if(terraDesign.mode==0)"Switch to Auto" else "Switch to Manual"}
+        if(sceneId=="terra-roll")designSummary?.text="Nonstop Auto Endless · Single continuous camera"
         odysseyRow?.visibility=if(sceneId=="scale-odyssey")View.VISIBLE else View.GONE
         odysseyStepRow?.visibility=if(sceneId=="scale-odyssey")View.VISIBLE else View.GONE
         if(sceneId=="scale-odyssey")designSummary?.text=odysseyDesign.spec.name+" · "+OdysseyDesign.choices[1][odysseyDesign.mode]+" · "+odysseyDesign.goal+" cuts to target"
@@ -312,16 +313,16 @@ class MainActivity : Activity() {
     private fun applyTerra(next:TerraDesign){
         if(sceneId!="terra-roll"||ExportJobs.status.active||preparingExport)return
         releaseTerraTouch()
-        terraDesign=if(next.chaos>0)next.copy(course=2,mode=1) else next;variant=terraDesign.world
+        terraDesign=com.techwadh.engine.TerraContinuous.normalize(next.copy(route=0));variant=terraDesign.world
         getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("terra-design-v1",terraDesign.encode()).putInt("variant-"+sceneId,variant).apply()
         refreshDesign();val encoded=terraDesign.encode();send{it.setVariant(encoded)}
     }
     private fun terraStudio(){
         if(sceneId!="terra-roll"||ExportJobs.status.active||preparingExport)return
         val d=terraDesign;val values=d.values()
-        val ids=if(d.fantasy)listOf(13,14,2,3,4,5,7,8,9) else listOf(13)+TerraDesign.titles.indices.filter{it!=13}
+        val ids=listOf(3,7,8,14)
         val menu=ids.map{i->TerraDesign.titles[i]+" · "+TerraDesign.choices[i][values[i]]}
-        choose("TerraRoll Adventure Studio",menu,-1){index->val i=ids[index];choose(TerraDesign.titles[i],TerraDesign.choices[i],values[i]){j->applyTerra(d.option(i,j))}}
+        choose("Nonstop Studio",menu,-1){index->val i=ids[index];if(i==14)choose("HUD",TerraDesign.choices[i].drop(1),values[i]-1){j->applyTerra(d.option(i,j+1))}else choose(TerraDesign.titles[i],TerraDesign.choices[i],values[i]){j->applyTerra(d.option(i,j))}}
     }
     private fun releaseTerraTouch(){
         if(terraTouch||terraButtonGesture||terraBoostPointer!=-1||terraTiltRegistered){terraTouch=false;terraButtonGesture=false;terraBoostPointer=-1;terraPrimary=-1;StudioRuntime.terraInput(0f,0f,false,false);StudioRuntime.terraBoost(false)}
@@ -447,7 +448,7 @@ class MainActivity : Activity() {
     private val sceneNames=listOf("Recursive Squares","Multiplication Reactor","Cube Continuum","Helix Railway","Infinite Fractal Studio","Stack Smash","Infinite Domino Cascade","Chromatic Compression","Scale Odyssey","TerraRoll")
     private val sceneCategories=listOf("GEOMETRY / 09","PARTICLES / 07","3D / 16","RAILWAY / 08","MATHEMATICS / 17","GAME / 18","3D / 19","PHYSICS / 20","SCIENCE / 21","ADVENTURE / 22")
     private fun sceneIndex()=sceneIds.indexOf(sceneId).coerceAtLeast(0)
-    private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey","terra-roll"->2;else->3}
+    private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey"->2;"terra-roll"->0;else->3}
     private fun parameterMax()=if(sceneId=="multiplication-reactor")6 else 4
     private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};"helix-railway"->com.techwadh.engine.HelixRailway.profiles.map{it.name};"fractal-studio"->com.techwadh.engine.FractalRoutes.names;"stack-smash"->com.techwadh.engine.StackDesign.names;"domino-cascade"->DominoDesign.paths;"chromatic-compression"->CompressionDesign.choices[0];"scale-odyssey"->OdysseyDesign.choices[0];"terra-roll"->TerraDesign.choices[0];else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
     private var stackRow:LinearLayout?=null
@@ -484,7 +485,8 @@ class MainActivity : Activity() {
         StudioRuntime.setVolume(volume/100f)
     }
     private fun setGestureSpeed(value:Int){
-        val p=value.coerceIn(0,if(fantasyClock())3 else 7);speedBar?.progress=p
+        if(sceneId=="terra-roll")return
+        val p=value.coerceIn(0,7);speedBar?.progress=p
         val speed=(p+1)*0.25;speedText?.text=speedCaption(speed);send{it.setSpeed(speed)}
     }
     private fun capLabel(p:Int):String {
@@ -838,7 +840,7 @@ class MainActivity : Activity() {
         }
         slider(speedCaption(if(fantasyClock())minOf(1.0,runtime.speed)else runtime.speed),if(fantasyClock())3 else 7,(runtime.speed*4).toInt()-1,false){p->val speed=(p+1)*0.25;send{it.setSpeed(speed)};speedCaption(speed)}
         designSummary=label("",13f,muted);current.addView(checkNotNull(designSummary))
-        val variantRow=row()
+        val variantRow=row();commonVariantRow=variantRow
         action(variantRow,"Choose design"){choose("Concept designs",variants(),variant){i->setDesign(i)}}
         val studioRow=row();shapeStudioRow=studioRow
         action(studioRow,"Shape Studio · Customize"){shapeStudio()}
@@ -866,9 +868,7 @@ class MainActivity : Activity() {
         action(odysseySteps,"Go to cut"){odysseySeek()}
         val terraControls=row();terraRow=terraControls
         action(terraControls,"TerraRoll · Customize"){terraStudio()}
-        action(terraControls,"Auto experience"){choose("Auto experience",TerraDesign.choices[13],terraDesign.chaos){i->applyTerra(terraDesign.copy(chaos=i,course=2,mode=1,camera=4,studio=if(i>0)maxOf(1,terraDesign.studio) else terraDesign.studio))}}
-        action(terraControls,"Ultimate course"){applyTerra(terraDesign.copy(chaos=maxOf(1,terraDesign.chaos),course=2,mode=1,studio=maxOf(1,terraDesign.studio),ultimate=!terraDesign.ultimate))}
-        action(terraControls,"Studio HUD"){choose("Studio presentation",TerraDesign.choices[14],terraDesign.studio){i->applyTerra(terraDesign.copy(studio=i))}}
+        action(terraControls,"Studio HUD"){choose("Studio presentation",TerraDesign.choices[14].drop(1),terraDesign.studio-1){i->applyTerra(terraDesign.copy(studio=i+1))}}
         action(terraControls,"Fullscreen"){collapsed=true;updatePanel(true)}
         val terraPlay=row();terraPlayRow=terraPlay
         terraModeLabel=action(terraPlay,"Switch to Manual"){applyTerra(terraDesign.copy(mode=if(terraDesign.mode==0)1 else 0))}
@@ -895,6 +895,7 @@ class MainActivity : Activity() {
                     loadDesign();val v=selectedVariant()
                     send{it.select(id);it.setVariant(v)}
                     textLayers.load(id)
+                    if(id=="terra-roll"){collapsed=true;updatePanel(true)}
                 }
             }
         }

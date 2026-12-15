@@ -13,11 +13,12 @@ class FixedStepClock(val hz: Int = 120, private val maxLiveSteps: Int = 8) {
     val dtSeconds: Double get() = 1.0 / hz
     val alpha: Double get() = remainder / 1_000_000_000.0
     fun reset() { tick = 0; remainder = 0 }
-    fun advanceLive(elapsedNs: Long, onStep: (Long, Double) -> Unit): Int {
+    fun advanceLive(elapsedNs: Long, onStep: (Long, Double) -> Unit): Int = advanceLive(elapsedNs,onStep,maxLiveSteps)
+    fun advanceLive(elapsedNs: Long, onStep: (Long, Double) -> Unit, stepLimit:Int): Int {
         require(elapsedNs >= 0)
         val boundedNs = elapsedNs.coerceAtMost(250_000_000L)
         remainder += boundedNs * hz
-        val steps = (remainder / 1_000_000_000L).toInt().coerceAtMost(maxLiveSteps)
+        val steps = (remainder / 1_000_000_000L).toInt().coerceAtMost(stepLimit.coerceIn(1,1000))
         remainder %= 1_000_000_000L
         repeat(steps) { step(onStep) }
         return steps

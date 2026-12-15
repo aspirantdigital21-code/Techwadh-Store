@@ -115,9 +115,9 @@ class TerraPainter(private val preview:Boolean=false):AutoCloseable{
     private fun box(x:Float,y:Float,z:Float,hx:Float,hy:Float,hz:Float,c:Int,k:Int=0)=batches[0].add(TerraPose(x,y,z),hx,hy,hz,c,k)
     private fun sphere(x:Float,y:Float,z:Float,hx:Float,hy:Float,hz:Float,c:Int,k:Int=0)=batches[1].add(TerraPose(x,y,z),hx,hy,hz,c,k)
     private fun cone(x:Float,y:Float,z:Float,hx:Float,hy:Float,hz:Float,c:Int)=batches[2].add(TerraPose(x,y,z),hx,hy,hz,c,0)
-    private fun scenery(world:World,z:Float,quality:Int,origin:Long){
+    private fun scenery(world:World,z:Float,quality:Int,origin:Long,compact:Boolean=false){
         val chunk=Math.floorDiv(origin+floor(z).toLong(),20L)
-        for(i in chunk-2..chunk+5){
+        for(i in (if(compact)chunk-1 else chunk-2)..(if(compact)chunk+3 else chunk+5)){
             val center=(i*20L+10L-origin).toFloat();val rng=Random((i*317L+world.kind*149L).toInt())
             if(world.kind in listOf(2,6,7)){
                 box(0f,-10.5f,center,55f,.25f,10f,world.water,3)
@@ -238,8 +238,8 @@ class TerraPainter(private val preview:Boolean=false):AutoCloseable{
     }
     fun draw(f:TerraFrame,w:Int,h:Int,look:StudioLook){
         val d=f.design;val sector=f.streamStart.toLong()+max(0,(f.ball[2]/TerraTrack.sectorLength(d)).toInt());val realm=TerraChaos.realm(sector);val world=if(d.fantasy)realmWorld(realm) else worlds[d.world]
-        val k="${d.route}:${d.size}:${f.parameter}:${f.round}:${d.course}:${d.difficulty}:${f.streamStart}:${d.chaos}:${d.expanded}:${d.finalCourse}:${f.stable}"
-        if(trackKey!=k||track==null){track=TerraTrack.create(d,f.parameter,f.round,f.streamStart,f.stable);trackKey=k;rebuildRibbon(checkNotNull(track))}
+        val k="${d.route}:${d.size}:${f.parameter}:${f.round}:${d.course}:${d.difficulty}:${f.streamStart}:${d.chaos}:${d.expanded}:${d.finalCourse}:${f.stable}:${f.continuous}"
+        if(trackKey!=k||track==null){track=TerraTrack.create(d,f.parameter,f.round,f.streamStart,f.stable,f.continuous);trackKey=k;rebuildRibbon(checkNotNull(track))}
         val t=checkNotNull(track);val b=f.ball;val z=b[2];val r=d.radius
         for(batch in batches)batch.clear()
         val origin=f.streamStart.toLong()*t.length.toLong()
@@ -251,18 +251,18 @@ class TerraPainter(private val preview:Boolean=false):AutoCloseable{
                 if(fastFrames>180){adaptiveLimit=(adaptiveLimit+1).coerceAtMost(2);fastFrames=0}
             }};lastDraw=now
         }
-        val quality=if(preview)min(d.quality,adaptiveLimit)else d.quality
+        val quality=if(preview)min(d.quality,if(f.continuous)min(1,adaptiveLimit)else adaptiveLimit)else d.quality
         val key="$world:$quality:$origin:"+Math.floorDiv(origin+floor(z).toLong(),20L)
         if(sceneryKey!=key){
-            scenery(world,z,quality,origin)
+            scenery(world,z,quality,origin,preview&&f.continuous)
             for(i in batches.indices){val b=batches[i];val c=cachedScenery[i];b.data.copyInto(c.data,0,0,b.n);c.n=b.n}
             sceneryKey=key
         }else for(i in batches.indices){val b=batches[i];val c=cachedScenery[i];c.data.copyInto(b.data,0,0,c.n);b.n=c.n}
         var plank=0
         for(o in t.boxes){
             val index=if(o.material==20)plank++*7 else -1
-            if(abs(o.base.z-z)>115)continue
-            if(f.stable&&o.material in 21..24){if(abs(o.base.z-z)<80){if(o.material==21)stableDragon(o,f.seconds)else stableMonster(o,f.seconds)};continue}
+            if(abs(o.base.z-z)>(if(f.continuous&&preview)82 else 115))continue
+            if(f.stable&&o.material in 21..24){if(abs(o.base.z-z)<(if(f.continuous&&preview)52 else 80)){if(o.material==21)stableDragon(o,f.seconds)else stableMonster(o,f.seconds)};continue}
             val p=if(index>=0&&index+6<f.bridge.size)TerraPose(f.bridge[index],f.bridge[index+1],f.bridge[index+2],f.bridge[index+3],f.bridge[index+4],f.bridge[index+5],f.bridge[index+6])else o.pose(f.seconds)
             val c=when(o.material){0->0xffa7b1b7.toInt();1->0xff77828a.toInt();2->world.accent;3->0xffcfad67.toInt();4->0xffe5bb55.toInt();5->0xff668da0.toInt();7->0xfff18739.toInt();8->0xff79c8e9.toInt();9->0xff5ddc95.toInt();10->0xffd85a28.toInt();11->0xff716a74.toInt();12->0xff548f66.toInt();13->0xff563448.toInt();14->0xffd2dbe1.toInt();15->0xffa39584.toInt();16->0xff537d91.toInt();17->0xffc23e72.toInt();18->0xffa74334.toInt();20->0xffa87949.toInt();else->0xffdae3de.toInt()}
             batches[0].add(p,o.hx,o.hy,o.hz,c,if(o.material==6)5 else if(o.material==4||o.material==7||f.stable&&o.material in 10..18)6 else if(o.material==9)7 else if(o.material==8)8 else if(o.material==0||o.material==5)4 else 0)
@@ -280,7 +280,7 @@ class TerraPainter(private val preview:Boolean=false):AutoCloseable{
         }
         val color=when(d.skin){0->0xff25343a.toInt();1->0xffb4c2d0.toInt();2->0xffca8135.toInt();3->0xff247dba.toInt();4->0xffe7e5db.toInt();else->look.first}
         batches[3].add(TerraPose(b[0],b[1],b[2],b[3],b[4],b[5],b[6]),r,r,r,color,1)
-        if(f.boosting||d.fantasy&&hypot(b[7],b[9])>10f){for(j in 1..8){val k=j*.085f;val pz=b[2]-b[9]*k;val px=b[0]-b[7]*k;val py=b[1]-b[8]*k;val scale=r*(.30f-j*.025f);sphere(px,py,pz,scale,scale,scale*2.2f,0xff6cebc9.toInt(),2)}}
+        if((f.boosting||d.fantasy&&hypot(b[7],b[9])>10f)&&(!f.continuous||quality>0)){for(j in 1..(if(f.continuous&&preview)4 else 8)){val k=j*.085f;val pz=b[2]-b[9]*k;val px=b[0]-b[7]*k;val py=b[1]-b[8]*k;val scale=r*(.30f-j*.025f);sphere(px,py,pz,scale,scale,scale*2.2f,0xff6cebc9.toInt(),2)}}
         // Soft approximate contact patch is rendered only when supported.
         if(b[10]>.5f)sphere(b[0],b[1]-r+.012f,b[2],r*.80f,.012f,r*.80f,0xff42494a.toInt(),0)
         if(f.ghost.size==3)sphere(f.ghost[0],f.ghost[1],f.ghost[2],r*.85f,r*.85f,r*.85f,0xff81d9ed.toInt(),2)
@@ -291,15 +291,15 @@ class TerraPainter(private val preview:Boolean=false):AutoCloseable{
         val x=f.camera[0];val y=f.camera[1];val pz=f.camera[2]
         val speed=hypot(b[7],b[9]);val airborne=b[10]<.5f&&b[1]>1.1f
         val cam=if(d.camera==4)0 else d.camera
-        val distance=if(d.fantasy)11f+speed*.27f+(if(airborne)4f else 0f) else if(airborne)11f else 8.5f+speed*.16f
+        val distance=if(f.continuous)11f+speed*.21f else if(d.fantasy)11f+speed*.27f+(if(airborne)4f else 0f) else if(airborne)11f else 8.5f+speed*.16f
         val eye=when(cam){1->floatArrayOf(x+3.5f,y+16f,pz-7f);2->floatArrayOf(x+10f,y+5.3f,pz-3.5f);3->floatArrayOf(x+1f,y+4.1f,pz+distance);else->floatArrayOf(x*.75f,y+4.6f,pz-distance)}
-        if(d.camera==4){val k=if(d.finalCourse&&t.module(z).type in listOf(64,65)){if(f.stable).72f else 1f}else f.directorBlend;eye[0]+=(x+10f-eye[0])*k;eye[1]+=(y+5.3f-eye[1])*k;eye[2]+=(pz-3.5f-eye[2])*k}
-        val stunt=f.stable&&t.module(z).type in listOf(64,65,67)
+        if(d.camera==4&&!f.continuous){val k=if(d.finalCourse&&t.module(z).type in listOf(64,65)){if(f.stable).72f else 1f}else f.directorBlend;eye[0]+=(x+10f-eye[0])*k;eye[1]+=(y+5.3f-eye[1])*k;eye[2]+=(pz-3.5f-eye[2])*k}
+        val stunt=f.stable&&!f.continuous&&t.module(z).type in listOf(64,65,67)
         if(stunt&&d.camera==4){val k=max(.35f,f.directorBlend);eye[0]+=(x+14f-eye[0])*k;eye[1]+=(max(y+6f,8f)-eye[1])*k;eye[2]+=(pz-9f-eye[2])*k}
         val targetZ=if(stunt&&d.camera==4)b[2]+1.7f else pz+(if(cam==3)-1.8f else if(cam==2)2f else if(d.camera==4)4f-2f*f.directorBlend else 4f)
         // Conservative camera obstruction test against local hazard bounds.
         // Raise the camera rather than clip through a moving obstacle.
-        for(o in t.boxes){
+        if(!f.continuous)for(o in t.boxes){
             if((o.material !in 1..3&&o.material!=7&&o.material !in 10..18&&o.material !in 21..24)||abs(o.base.z-pz)>24)continue
             val p=o.pose(f.seconds)
             for(j in 1..8){val u=j/9f;val cx=eye[0]+(x*.6f-eye[0])*u;val cy=eye[1]+(y*.70f-eye[1])*u;val cz=eye[2]+(targetZ-eye[2])*u
@@ -311,7 +311,7 @@ class TerraPainter(private val preview:Boolean=false):AutoCloseable{
         G.glUseProgram(program);G.glUniformMatrix4fv(G.glGetUniformLocation(program,"uVP"),1,false,vp,0)
         G.glUniform3f(G.glGetUniformLocation(program,"uEye"),eye[0],eye[1],eye[2])
         G.glUniform3f(G.glGetUniformLocation(program,"uFog"),Color.red(sky)/255f,Color.green(sky)/255f,Color.blue(sky)/255f)
-        G.glUniform1i(G.glGetUniformLocation(program,"uPremium"),if(d.finalCourse&&(!preview||quality>0))2 else if(d.expanded)1 else 0);G.glUniform1i(G.glGetUniformLocation(program,"uWorld"),world.kind);G.glUniform1i(G.glGetUniformLocation(program,"uStyle"),look.style)
+        G.glUniform1i(G.glGetUniformLocation(program,"uPremium"),if(f.continuous&&preview&&quality==0)0 else if(d.finalCourse&&(!preview||quality>0))2 else if(d.expanded)1 else 0);G.glUniform1i(G.glGetUniformLocation(program,"uWorld"),world.kind);G.glUniform1i(G.glGetUniformLocation(program,"uStyle"),look.style)
         if(ribbonCount>0){G.glBindVertexArray(ribbonVao);G.glVertexAttrib3f(2,0f,0f,0f);G.glVertexAttrib3f(3,1f,1f,1f);G.glVertexAttrib4f(4,0f,0f,0f,1f);G.glVertexAttrib3f(5,.42f,.64f,.72f);G.glVertexAttrib1f(6,4f);G.glDrawArrays(G.GL_TRIANGLES,0,ribbonCount)}
         for(i in batches.indices){
             val batch=batches[i];if(batch.n==0)continue;val m=checkNotNull(meshes[i]);scratch.clear();scratch.put(batch.data,0,batch.n);scratch.flip()
@@ -322,12 +322,12 @@ class TerraPainter(private val preview:Boolean=false):AutoCloseable{
         if(f.hud!=3)hud(f,w,h)
     }
     private fun hud(f:TerraFrame,w:Int,h:Int){
-        val bw=min(if(preview&&f.stable)480 else 640,w.coerceAtLeast(1));val bh=(bw.toDouble()*h/w.coerceAtLeast(1)).roundToInt().coerceIn(1,1440)
+        val bw=min(if(preview&&f.continuous)320 else if(preview&&f.stable)480 else 640,w.coerceAtLeast(1));val bh=(bw.toDouble()*h/w.coerceAtLeast(1)).roundToInt().coerceIn(1,1440)
         val fresh=bitmap?.width!=bw||bitmap?.height!=bh
         if(fresh){bitmap?.recycle();bitmap=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888);token=""}
         val k="${f.variant}:${f.checkpoint}:${f.status}:${f.attempts}:${f.automatic}:${(hypot(f.ball[7],f.ball[9])*3.6).toInt()}:${f.round}:${f.score}:${f.coins}:${f.combo}:${f.energy.toInt()}:${f.bestScore}:${f.streamStart}:${f.lives}:${f.rankedManual}:${f.hud}"
         val b=checkNotNull(bitmap);G.glActiveTexture(G.GL_TEXTURE0);G.glBindTexture(G.GL_TEXTURE_2D,texture)
-        val bucket=(f.seconds*8).toLong();val urgent="${f.variant}:${f.status}:${f.checkpoint}:${f.streamStart}:${f.hud}"
+        val bucket=(f.seconds*(if(preview&&f.continuous)4 else 8)).toLong();val urgent="${f.variant}:${f.status}:${f.checkpoint}:${f.streamStart}:${f.hud}"
         if(token!=k&&(!f.stable||fresh||bucket!=lastHudBucket||urgent!=hudStatus)){
             lastHudBucket=bucket;hudStatus=urgent
             token=k;b.eraseColor(Color.TRANSPARENT);val c=Canvas(b);val scale=min(bw/480f,bh/400f);c.scale(scale,scale);val W=bw/scale;val H=bh/scale
@@ -335,16 +335,16 @@ class TerraPainter(private val preview:Boolean=false):AutoCloseable{
             if(f.hud==2){paint.color=0xb7182939.toInt();c.drawRoundRect(W*.13f,12f,W*.87f,53f,13f,13f,paint);text("SCORE "+f.score+"  ·  "+(hypot(f.ball[7],f.ball[9])*3.6f).toInt()+" km/h",W*.5f,38f,16f)}else{
             paint.color=0xcd162532.toInt();c.drawRoundRect(W*.05f,12f,W*.95f,if(f.design.fantasy)144f else if(f.design.course==0)80f else 115f,15f,15f,paint)
             val d=f.design;val sec=f.streamStart.toLong()+max(0,(f.ball[2]/TerraTrack.sectorLength(d)).toInt())
-            text(if(d.fantasy)TerraChaos.worlds[TerraChaos.realm(sec)]+" · "+TerraDesign.choices[13][d.chaos] else TerraDesign.choices[0][d.world]+" · "+if(f.automatic)"AUTO" else "MANUAL",W*.5f,32f,14f)
+            text(if(f.continuous)"NONSTOP AUTO · "+TerraChaos.worlds[TerraChaos.realm(sec)] else if(d.fantasy)TerraChaos.worlds[TerraChaos.realm(sec)]+" · "+TerraDesign.choices[13][d.chaos] else TerraDesign.choices[0][d.world]+" · "+if(f.automatic)"AUTO" else "MANUAL",W*.5f,32f,14f)
             text(if(f.design.course==0)f.label else "SCORE  "+f.score+"   ·   BEST  "+f.bestScore,W*.5f,55f,16f)
-            paint.color=0xff51616d.toInt();c.drawRoundRect(W*.16f,66f,W*.84f,72f,3f,3f,paint)
-            paint.color=0xffb0e872.toInt();c.drawRoundRect(W*.16f,66f,W*(.16f+.68f*(f.checkpoint+1)/TerraDesign.lengths[f.parameter]),72f,3f,3f,paint)
+            if(!f.continuous){paint.color=0xff51616d.toInt();c.drawRoundRect(W*.16f,66f,W*.84f,72f,3f,3f,paint)
+            paint.color=0xffb0e872.toInt();c.drawRoundRect(W*.16f,66f,W*(.16f+.68f*(f.checkpoint+1)/TerraDesign.lengths[f.parameter]),72f,3f,3f,paint)}
             if(f.design.course!=0){
                 text("Coins "+f.coins+"   ·   ×"+f.combo+"   ·   "+f.distance+" m"+if(f.design.course==2&&f.design.mode in listOf(0,2))"  ·  ♥"+f.lives else "",W*.5f,88f,13f,0xffffd784.toInt())
                 paint.color=0xff40556b.toInt();c.drawRoundRect(W*.16f,98f,W*.84f,105f,3f,3f,paint)
                 paint.color=0xff69e7d2.toInt();c.drawRoundRect(W*.16f,98f,W*(.16f+.68f*f.energy/100f),105f,3f,3f,paint)
             }
-            if(d.fantasy){val hazard=TerraTrack.names[TerraChaos.type(sec.toInt(),d.chaos,d.route,d.expanded,d.finalCourse)];text(hazard+" · "+(hypot(f.ball[7],f.ball[9])*3.6f).toInt()+" km/h",W*.5f,128f,14f,0xffd6f5ff.toInt())}
+            if(d.fantasy){val hazard=if(f.continuous)TerraContinuous.name(TerraContinuous.type(sec.toInt(),d.route))else TerraTrack.names[TerraChaos.type(sec.toInt(),d.chaos,d.route,d.expanded,d.finalCourse)];text(hazard+" · "+(hypot(f.ball[7],f.ball[9])*3.6f).toInt()+" km/h",W*.5f,128f,14f,0xffd6f5ff.toInt())}
             if(f.status!=0){paint.color=0xe5162532.toInt();c.drawRoundRect(W*.10f,H*.43f,W*.9f,H*.58f,18f,18f,paint);text(if(f.status==2)"COURSE COMPLETE" else if(f.status==3)"GAME OVER" else "CHECKPOINT RETRY",W*.5f,H*.49f,22f,0xffd8f6bb.toInt());text("Attempt "+f.attempts,W*.5f,H*.54f,14f)}
             }
             if(fresh)GLUtils.texImage2D(G.GL_TEXTURE_2D,0,b,0)else GLUtils.texSubImage2D(G.GL_TEXTURE_2D,0,0,0,b)

@@ -23,7 +23,7 @@ object StudioRuntime {
     private var terraGhostDir:java.io.File?=null;private var terraGhostKey="";private var terraGhostSaved=Double.POSITIVE_INFINITY
     private var lastRolls=-1L;private var lastFits=-1L
     private fun clearEvents(){terraGhostKey="";lastTerraEvents=-1;lastOdysseyEvents=-1;lastCompressionBreaks=-1;stackEvents=null;sound?.silenceRail();sound?.silenceFractal();sound?.silenceTerra();lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1}
-    private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum","helix-railway","marble-fountain","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey","terra-roll"->2;else->3}
+    private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum","helix-railway","marble-fountain","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey"->2;"terra-roll"->0;else->3}
     private var parameter=4
     data class State(val id:String,val playing:Boolean,val speed:Double,val parameter:Int)
     @Synchronized fun initialize(context:Context,id:String){
@@ -66,7 +66,7 @@ object StudioRuntime {
     @Synchronized fun stackAutomatic()=session?.stackAutomatic()?:false
     @Synchronized fun play(value:Boolean){session?.playing=value;if(!value){session?.terraInput(0f,0f,false,false);session?.terraBoost(false);session?.stackInput(false);sound?.silenceRail();sound?.silenceFractal();sound?.silenceTerra()}}
     @Synchronized fun speed(value:Double){session?.let{it.speed=if((it.snapshot() as? TerraFrame)?.design?.fantasy==true)value.coerceAtMost(1.0)else value}}
-    @Synchronized fun parameter(value:Int){session?.parameter(value);parameter=value;clearEvents()}
+    @Synchronized fun parameter(value:Int){session?.parameter(value);parameter=if(session?.id=="terra-roll")0 else value;clearEvents()}
     @Synchronized fun reset(){session?.reset();clearEvents()}
     @Synchronized fun select(id:String){val s=checkNotNull(session);if(s.id!=id){s.switchTo(id);parameter=initialParameter(id);clearEvents()}}
     @Synchronized fun frame(elapsed:Long,fromBackground:Boolean):Any {
@@ -75,7 +75,7 @@ object StudioRuntime {
         if(shouldAdvance)s.advanceLive(elapsed.coerceAtLeast(0))
         var f=s.snapshot()
         if(f is TerraFrame){
-            val d=f.design;val key="${d.course}:${if(f.rankedManual)0 else 1}:${d.route}:${d.difficulty}:${f.parameter}:${d.chaos}:${d.expanded}:${d.finalCourse}"
+            val d=f.design;val key="${d.course}:${if(f.rankedManual)0 else 1}:${d.route}:${d.difficulty}:${f.parameter}:${d.chaos}:${d.expanded}:${d.finalCourse}:${f.continuous}"
             if(key!=terraRecordKey){saveTerraRecord();terraRecordKey=key;terraBest=terraRecords?.getLong(key,0L)?:0L;terraSaved=terraBest}
             if(d.course!=2&&d.mode!=4){val ghostKey="c${d.course}-m${d.mode}-r${d.route}-d${d.difficulty}-p${f.parameter}-s${d.size}-w${d.mass}";if(terraGhostKey!=ghostKey)loadTerraGhost(ghostKey,s);if(f.status==2)saveTerraGhost(ghostKey,s)}
             terraBest=maxOf(terraBest,f.score);val now=android.os.SystemClock.elapsedRealtime()

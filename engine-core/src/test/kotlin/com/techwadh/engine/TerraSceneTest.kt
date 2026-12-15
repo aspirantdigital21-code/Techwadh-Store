@@ -42,6 +42,74 @@ class TerraSceneTest {
             assertEquals(before[1],state[1],.001f);for(i in 3..9)assertEquals(before[i],state[i],.001f)
         }finally{TerraNative.destroy(h)}
     }
+    @Test fun chaosProfilesGeometryAndSpeed(){
+        val old=TerraDesign(course=2,mode=2,difficulty=2,controls=1)
+        assertEquals(old,TerraDesign.decode(old.encode()))
+        for(profile in 1..6){
+            val d=TerraDesign(course=2,chaos=profile,camera=4)
+            assertEquals(d,TerraDesign.decode(d.encode()))
+            var speed=0f
+            for(score in listOf(0L,1000L,5000L,15000L,30000L,60000L,120000L)){
+                val next=TerraChaos.speed(score,profile);assertTrue(next>speed);assertTrue(next<=21.5f);speed=next
+            }
+            val a=TerraTrack.create(d,0,0,0);val b=TerraTrack.create(d,0,0,3)
+            assertEquals(48f,a.length,0f)
+            for(i in 0..2){assertEquals(a.modules[i+3].type,b.modules[i].type);assertEquals(a.modules[i+3].phase,b.modules[i].phase,0f)}
+        }
+        for(type in 24..39){
+            val a=TerraChaos.geometry(type,0f,.2f)
+            assertTrue(a.isNotEmpty());assertTrue(a.all{it.hx>0&&it.hy>0&&it.hz>0})
+            assertTrue(a.all{it.pose(1.0).x.isFinite()&&it.pose(1.0).y.isFinite()})
+        }
+        assertEquals(40,TerraTrack.names.size)
+        assertEquals(7,(0L..41L).map{TerraChaos.realm(it)}.toSet().size)
+    }
+    @Test fun nativeChaosHighJumpAndObstacleTraversal(){
+        val d=TerraDesign(course=2,chaos=5)
+        for(type in 24..39){
+            val global=(0..2000).first{TerraChaos.type(it,d.chaos,d.route)==type}
+            val track=TerraTrack.create(d,0,0,global)
+            for(score in listOf(0L,60000L)){
+                var success=false;var furthest=0f;var peak=0f
+                for(attempt in 0..2){
+                    if(success)break
+                    val h=TerraNative.create(track.nativeBoxes(),d.radius,2f);assertTrue(h!=0L)
+                    val s=FloatArray(12);val motion=FloatArray(track.moving.size*7)
+                    try{
+                        TerraNative.reset(h,0f,d.radius+.035f,2.5f,s)
+                        var time=0.0;var jumped=false
+                        repeat(attempt*120){time+=1.0/120;track.motion(time,motion);TerraNative.step(h,1f/120,0f,0f,motion,s)}
+                        for(i in 0 until 3600){
+                            time+=1.0/120;val c=TerraPilot.command(track,d,s,time,score)
+                            if(c.jump&&!jumped&&TerraNative.jump(h,c.jumpVelocity))jumped=true
+                            track.motion(time,motion);TerraNative.step(h,1f/120,c.ax,c.az,motion,s)
+                            assertTrue(s.all{it.isFinite()});furthest=max(furthest,s[2]);peak=max(peak,s[1])
+                            if(s[2]>=46f&&s[1]>-1f){success=true;break}
+                            if(s[1]<-5f||abs(s[0])>10f)break
+                        }
+                    }finally{TerraNative.destroy(h)}
+                }
+                assertTrue("Fantasy sector ${TerraTrack.names[type]}, score=$score, z=$furthest peak=$peak",success)
+                if(type==29)assertTrue("Mega jump must exceed 3m",peak>3f)
+            }
+        }
+    }
+    @Test fun nativeChaosContinuousRun(){
+        val s=TerraScene()
+        try{
+            s.variant=TerraDesign(course=2,chaos=5,mode=1,camera=4).encode();s.parameter=0;s.reset(0)
+            s.input(0f,-1f,true,true)
+            var previous=0L;var high=0f
+            repeat(21600){i->s.step(i.toLong(),1.0/120);if(i%60==0){
+                val f=s.snapshot();assertTrue(f.automatic);assertTrue(f.ball.all{it.isFinite()});assertTrue(f.score>=previous);previous=f.score;high=max(high,f.ball[9])
+            }}
+            val f=s.snapshot();assertTrue("Chaos stream failed: sector=${f.streamStart+f.checkpoint} attempts=${f.attempts}",f.streamStart>0)
+            assertTrue(f.jumps>0&&f.coins>0&&f.score>0&&high>8f)
+            val bytes=ByteArrayOutputStream();DataOutputStream(bytes).use{f.write(it)}
+            val restored=DataInputStream(ByteArrayInputStream(bytes.toByteArray())).use{TerraFrame.read(it)}
+            assertEquals(f.variant,restored.variant);assertEquals(f.streamStart,restored.streamStart);assertEquals(f.score,restored.score);assertArrayEquals(f.ball,restored.ball,0f)
+        }finally{s.close()}
+    }
     @Test fun nativeEndlessProgressAndScores(){
         val scene=TerraScene()
         try{scene.variant=TerraDesign(course=2).encode();scene.parameter=0;scene.reset(0)

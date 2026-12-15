@@ -193,7 +193,7 @@ class MainActivity : Activity() {
         }
     }
     private fun updateTerraTilt(){
-        val wanted=activityStarted&&sceneId=="terra-roll"&&terraDesign.controls==1&&terraDesign.mode in listOf(0,2)&&!exportPaused&&!pipMode
+        val wanted=activityStarted&&sceneId=="terra-roll"&&!terraDesign.fantasy&&terraDesign.controls==1&&terraDesign.mode in listOf(0,2)&&!exportPaused&&!pipMode
         if(wanted&&!terraTiltRegistered){
             val sensor=terraSensor.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
             terraTiltRegistered=sensor!=null&&terraSensor.registerListener(terraTilt,sensor,SensorManager.SENSOR_DELAY_GAME)
@@ -201,7 +201,7 @@ class MainActivity : Activity() {
         }else if(!wanted&&terraTiltRegistered){terraSensor.unregisterListener(terraTilt);terraTiltRegistered=false;terraTiltValue=0f;StudioRuntime.terraInput(0f,0f,false,false)}
     }
     private fun updateTerraOverlay(){
-        terraOverlay?.visibility=if(sceneId=="terra-roll"&&terraOverlayEnabled&&!exportPaused&&!pipMode)View.VISIBLE else View.GONE
+        terraOverlay?.visibility=if(sceneId=="terra-roll"&&!terraDesign.fantasy&&terraOverlayEnabled&&!exportPaused&&!pipMode)View.VISIBLE else View.GONE
         updateTerraTilt()
     }
     private fun terraButtonAt(x:Float,y:Float):Int{
@@ -236,7 +236,13 @@ class MainActivity : Activity() {
         railLength=prefs.getInt("rail-body-length",1).coerceIn(0,2);railStock=prefs.getInt("rail-stock",0).coerceIn(0,2)
         railRoute=prefs.getInt("rail-route-v3",1).coerceIn(RailDesign.routes.indices);railCamera=prefs.getInt("rail-camera-v3",0).coerceIn(RailDesign.cameras.indices);railEngine=prefs.getInt("rail-engine-v3",0).coerceIn(RailDesign.engines.indices)
         railWorld=prefs.getInt("rail-world-v4",0).coerceIn(0,6)
-        if(sceneId=="terra-roll"){terraDesign=runCatching{TerraDesign.decode(prefs.getInt("terra-design-v1",TerraDesign(world=variant).encode()))}.getOrDefault(TerraDesign(world=variant));variant=terraDesign.world}
+        if(sceneId=="terra-roll"){
+            terraDesign=runCatching{TerraDesign.decode(prefs.getInt("terra-design-v1",TerraDesign(world=variant).encode()))}.getOrDefault(TerraDesign(world=variant))
+            if(!prefs.getBoolean("terra-chaos-intro-v1",false)){
+                terraDesign=terraDesign.copy(course=2,chaos=5,mode=1,camera=4)
+                prefs.edit().putBoolean("terra-chaos-intro-v1",true).putInt("terra-design-v1",terraDesign.encode()).apply()
+            };variant=terraDesign.world
+        }
         if(sceneId=="scale-odyssey"){odysseyDesign=runCatching{OdysseyDesign.decode(prefs.getInt("odyssey-design-v1",OdysseyDesign(fruit=variant).encode()))}.getOrDefault(OdysseyDesign(fruit=variant));variant=odysseyDesign.fruit}
         if(sceneId=="chromatic-compression"){compressionDesign=runCatching{CompressionDesign.decode(prefs.getInt("compression-design-v1",CompressionDesign(mode=variant).encode()))}.getOrDefault(CompressionDesign(mode=variant));variant=compressionDesign.mode}
         if(sceneId=="domino-cascade"){dominoDesign=runCatching{DominoDesign.decode(prefs.getInt("domino-design-v1",DominoDesign(path=variant).encode()))}.getOrDefault(DominoDesign(path=variant));variant=dominoDesign.path}
@@ -253,9 +259,9 @@ class MainActivity : Activity() {
         if(sceneId=="domino-cascade")designSummary?.text=DominoDesign.paths[dominoDesign.path]+" · "+DominoDesign.models[dominoDesign.model]+" · "+DominoDesign.modes[dominoDesign.mode]+" · "+(if(dominoDesign.mode==0)DominoDesign.scales else DominoDesign.legacyScales)[dominoDesign.scale]
         updateTerraOverlay()
         terraRow?.visibility=if(sceneId=="terra-roll")View.VISIBLE else View.GONE
-        terraPlayRow?.visibility=if(sceneId=="terra-roll")View.VISIBLE else View.GONE
-        terraArcadeRow?.visibility=if(sceneId=="terra-roll")View.VISIBLE else View.GONE
-        if(sceneId=="terra-roll"){designSummary?.text=TerraDesign.choices[0][terraDesign.world]+" · "+TerraDesign.choices[1][terraDesign.mode]+" · "+TerraDesign.choices[10][terraDesign.course];terraModeLabel?.text=if(terraDesign.mode==0)"Switch to Auto" else "Switch to Manual"}
+        terraPlayRow?.visibility=if(sceneId=="terra-roll"&&!terraDesign.fantasy)View.VISIBLE else View.GONE
+        terraArcadeRow?.visibility=if(sceneId=="terra-roll"&&!terraDesign.fantasy)View.VISIBLE else View.GONE
+        if(sceneId=="terra-roll"){designSummary?.text=if(terraDesign.fantasy)TerraDesign.choices[13][terraDesign.chaos]+" · Score-driven endless" else TerraDesign.choices[0][terraDesign.world]+" · "+TerraDesign.choices[1][terraDesign.mode]+" · "+TerraDesign.choices[10][terraDesign.course];terraModeLabel?.text=if(terraDesign.mode==0)"Switch to Auto" else "Switch to Manual"}
         odysseyRow?.visibility=if(sceneId=="scale-odyssey")View.VISIBLE else View.GONE
         odysseyStepRow?.visibility=if(sceneId=="scale-odyssey")View.VISIBLE else View.GONE
         if(sceneId=="scale-odyssey")designSummary?.text=odysseyDesign.spec.name+" · "+OdysseyDesign.choices[1][odysseyDesign.mode]+" · "+odysseyDesign.goal+" cuts to target"
@@ -286,15 +292,16 @@ class MainActivity : Activity() {
     private fun applyTerra(next:TerraDesign){
         if(sceneId!="terra-roll"||ExportJobs.status.active||preparingExport)return
         releaseTerraTouch()
-        terraDesign=next;variant=next.world
-        getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("terra-design-v1",next.encode()).putInt("variant-"+sceneId,variant).apply()
-        refreshDesign();val encoded=next.encode();send{it.setVariant(encoded)}
+        terraDesign=if(next.chaos>0)next.copy(course=2,mode=1) else next;variant=terraDesign.world
+        getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("terra-design-v1",terraDesign.encode()).putInt("variant-"+sceneId,variant).apply()
+        refreshDesign();val encoded=terraDesign.encode();send{it.setVariant(encoded)}
     }
     private fun terraStudio(){
         if(sceneId!="terra-roll"||ExportJobs.status.active||preparingExport)return
         val d=terraDesign;val values=d.values()
-        val menu=TerraDesign.titles.indices.map{i->TerraDesign.titles[i]+" · "+TerraDesign.choices[i][values[i]]}
-        choose("TerraRoll Adventure Studio",menu,-1){i->choose(TerraDesign.titles[i],TerraDesign.choices[i],values[i]){j->applyTerra(d.option(i,j))}}
+        val ids=if(d.fantasy)listOf(13,2,3,4,5,7,8,9) else listOf(13)+TerraDesign.titles.indices.filter{it!=13}
+        val menu=ids.map{i->TerraDesign.titles[i]+" · "+TerraDesign.choices[i][values[i]]}
+        choose("TerraRoll Adventure Studio",menu,-1){index->val i=ids[index];choose(TerraDesign.titles[i],TerraDesign.choices[i],values[i]){j->applyTerra(d.option(i,j))}}
     }
     private fun releaseTerraTouch(){
         if(terraTouch||terraButtonGesture||terraBoostPointer!=-1||terraTiltRegistered){terraTouch=false;terraButtonGesture=false;terraBoostPointer=-1;terraPrimary=-1;StudioRuntime.terraInput(0f,0f,false,false);StudioRuntime.terraBoost(false)}
@@ -544,7 +551,7 @@ class MainActivity : Activity() {
             }
             return true
         }
-        if(sceneId=="terra-roll"&&!pipMode&&!exportPaused&&!ExportJobs.status.active&&!preparingExport&&event.actionMasked==MotionEvent.ACTION_DOWN&&gestureLayers?.hitTest(event.rawX,event.rawY)!=true){
+        if(sceneId=="terra-roll"&&!terraDesign.fantasy&&!pipMode&&!exportPaused&&!ExportJobs.status.active&&!preparingExport&&event.actionMasked==MotionEvent.ACTION_DOWN&&gestureLayers?.hitTest(event.rawX,event.rawY)!=true){
             val kind=terraButtonAt(event.rawX,event.rawY)
             if(kind!=0){terraButtonGesture=true;terraButton(kind,event.getPointerId(0));return true}
             val v=surface;val rect=android.graphics.Rect()
@@ -839,6 +846,7 @@ class MainActivity : Activity() {
         action(odysseySteps,"Go to cut"){odysseySeek()}
         val terraControls=row();terraRow=terraControls
         action(terraControls,"TerraRoll · Customize"){terraStudio()}
+        action(terraControls,"Auto experience"){choose("Auto experience",TerraDesign.choices[13],terraDesign.chaos){i->applyTerra(terraDesign.copy(chaos=i,course=2,mode=1,camera=4))}}
         action(terraControls,"Fullscreen"){collapsed=true;updatePanel(true)}
         val terraPlay=row();terraPlayRow=terraPlay
         terraModeLabel=action(terraPlay,"Switch to Manual"){applyTerra(terraDesign.copy(mode=if(terraDesign.mode==0)1 else 0))}

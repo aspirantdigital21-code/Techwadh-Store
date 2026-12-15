@@ -63,7 +63,7 @@ struct World{
  }
  void reset(float x,float y,float z){auto& b=physics.GetBodyInterface();b.SetPositionAndRotation(ball,RVec3(x,y,z),Quat::sIdentity(),EActivation::Activate);b.SetLinearAndAngularVelocity(ball,Vec3::sZero(),Vec3::sZero());contacts.ground=false;}
  bool jump(float velocity){
-  if(!contacts.ground||velocity<3.f||velocity>7.f)return false;
+  if(!contacts.ground||velocity<3.f||velocity>9.5f)return false;
   auto& b=physics.GetBodyInterface();
   b.AddImpulse(ball,Vec3(0,mass*velocity,0));contacts.ground=false;return true;
  }

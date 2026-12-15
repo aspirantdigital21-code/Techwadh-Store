@@ -13,7 +13,8 @@ class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
         SceneDescriptor("stack-smash","Stack Smash",1) to {StackSmash()},
         SceneDescriptor("domino-cascade","Infinite Domino Cascade",1) to {DominoCascade()},
         SceneDescriptor("chromatic-compression","Chromatic Compression",1) to {CompressionScene()},
-        SceneDescriptor("scale-odyssey","Scale Odyssey",1) to {OdysseyScene()}
+        SceneDescriptor("scale-odyssey","Scale Odyssey",1) to {OdysseyScene()},
+        SceneDescriptor("terra-roll","TerraRoll",1) to {TerraScene()}
     ))
     val descriptors get()=registry.descriptors.filterNot{it.id=="marble-fountain"}
     private var active:Scene<Any>?=null
@@ -38,6 +39,7 @@ class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
             is CubeContinuum->{s.dwellIndex=index;clock.reset()}
             is HelixRailway->s.lengthIndex=index
             is MarbleFountain->{if(s.heightIndex!=index){s.heightIndex=index;reset()}}
+            is TerraScene->{s.parameter=index}
             is OdysseyScene->{s.parameter=index}
             is CompressionScene->{require(index in CompressionDesign.counts.indices);if(s.parameter!=index){s.parameter=index;clock.reset()}}
             is DominoCascade->{require(index in 0..4);if(s.parameter!=index){s.parameter=index;reset()}}
@@ -45,11 +47,14 @@ class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
             is FractalJourney->{require(index in FractalDesign.rates.indices);if(s.rate!=index){s.rate=index;reset()}}
         }
     }
-    fun configureExport(parameter:Int,variant:Int,speed:Double){this.parameter(parameter);this.variant(variant);this.speed=speed;reset();(active as? StackSmash)?.auto(true);playing=true}
-    fun variant(index:Int){val s=active;require(when(s){is CubeContinuum->ShapeDesign.valid(index);is HelixRailway->RailDesign.valid(index);is DominoCascade->DominoDesign.valid(index);is CompressionScene->CompressionDesign.valid(index);is OdysseyScene->OdysseyDesign.valid(index);else->index in 0..4});if(s is OdysseyScene&&s.variant!=index){s.variant=index;clock.reset()};if(s is CompressionScene&&s.variant!=index){s.variant=index;clock.reset()};if(s is DominoCascade&&s.variant!=index){s.variant=index;reset()};if(s is StackSmash&&s.variant!=index){s.variant=index;reset()};if(s is HelixRailway&&s.variant!=index){s.variant=index;clock.reset()};if(s is FractalJourney&&s.variant!=index){s.variant=index;reset()};if(s is MarbleFountain&&s.variant!=index){s.variant=index;reset()};if(s is ParticleReactor&&s.variant!=index){s.variant=index;reset()};if(s is CubeContinuum&&s.variant!=index){val old=ShapeDesign.decode(s.variant);val next=ShapeDesign.decode(index);s.variant=index;if(old.preset!=next.preset||old.movement!=next.movement||old.mode!=next.mode)clock.reset()}}
+    fun configureExport(parameter:Int,variant:Int,speed:Double){this.parameter(parameter);this.variant(variant);this.speed=speed;reset();(active as? StackSmash)?.auto(true);(active as? TerraScene)?.let{if(TerraDesign.decode(it.variant).mode==0)it.variant=TerraDesign.decode(it.variant).copy(mode=1).encode()};playing=true}
+    fun variant(index:Int){val s=active;require(when(s){is CubeContinuum->ShapeDesign.valid(index);is HelixRailway->RailDesign.valid(index);is DominoCascade->DominoDesign.valid(index);is CompressionScene->CompressionDesign.valid(index);is OdysseyScene->OdysseyDesign.valid(index);is TerraScene->TerraDesign.valid(index);else->index in 0..4});if(s is TerraScene&&s.variant!=index){s.variant=index};if(s is OdysseyScene&&s.variant!=index){s.variant=index;clock.reset()};if(s is CompressionScene&&s.variant!=index){s.variant=index;clock.reset()};if(s is DominoCascade&&s.variant!=index){s.variant=index;reset()};if(s is StackSmash&&s.variant!=index){s.variant=index;reset()};if(s is HelixRailway&&s.variant!=index){s.variant=index;clock.reset()};if(s is FractalJourney&&s.variant!=index){s.variant=index;reset()};if(s is MarbleFountain&&s.variant!=index){s.variant=index;reset()};if(s is ParticleReactor&&s.variant!=index){s.variant=index;reset()};if(s is CubeContinuum&&s.variant!=index){val old=ShapeDesign.decode(s.variant);val next=ShapeDesign.decode(index);s.variant=index;if(old.preset!=next.preset||old.movement!=next.movement||old.mode!=next.mode)clock.reset()}}
     private fun step(t:Long,dt:Double){if(playing)checkNotNull(active).step(t,dt*speed)}
     fun advanceLive(ns:Long){if(playing)clock.advanceLive(ns,::step)}
     fun advanceOffline(ticks:Int){if(playing)clock.advanceOffline(ticks,::step)}
+    fun terraInput(x:Float,z:Float,active:Boolean,braking:Boolean=false){(activeSceneTerra())?.input(x,z,active,braking)}
+    private fun activeSceneTerra()=active as? TerraScene
+    fun terraRetry(){activeSceneTerra()?.retry()}
     fun odysseySeek(cuts:Int){(active as? OdysseyScene)?.seek(cuts)}
     fun odysseyCut(direction:Int){(active as? OdysseyScene)?.request(direction)}
     fun stackInput(down:Boolean){(active as? StackSmash)?.input(down)}

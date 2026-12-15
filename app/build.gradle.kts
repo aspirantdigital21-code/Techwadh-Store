@@ -6,10 +6,14 @@ android {
     namespace = "com.techwadh.store"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
+    ndkVersion = "27.2.12479018"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     defaultConfig {
         applicationId = "com.techwadh.store"
         minSdk = 26
         targetSdk = 35
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
         versionCode = providers.gradleProperty("techwadhBuild").orElse("1").get().toInt()
         versionName = "0.1-build-$versionCode"
     }

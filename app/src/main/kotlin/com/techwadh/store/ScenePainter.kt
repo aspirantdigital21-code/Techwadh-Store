@@ -8,6 +8,7 @@ import com.techwadh.engine.StackFrame
 import com.techwadh.engine.DominoFrame
 import com.techwadh.engine.CompressionFrame
 import com.techwadh.engine.OdysseyFrame
+import com.techwadh.engine.TerraFrame
 import com.techwadh.engine.CubeFrame
 import com.techwadh.engine.RailFrame
 import com.techwadh.engine.ParticleFrame
@@ -22,6 +23,7 @@ class ScenePainter(private val preview:Boolean=false):AutoCloseable {
     private var domino:DominoPainter?=null
     private var compression:CompressionPainter?=null
     private var odyssey:OdysseyPainter?=null
+    private var terra:TerraPainter?=null
     private var cube:CubePainter?=null
     private var railway:RailwayPainter?=null
     private var fountain:FountainPainter?=null
@@ -93,6 +95,10 @@ class ScenePainter(private val preview:Boolean=false):AutoCloseable {
             }
             G.glBindVertexArray(0)
         }
+        if(frame is TerraFrame){
+            val p=terra?:TerraPainter().also{new->try{new.initialize();terra=new}catch(ex:Exception){new.close();throw ex}}
+            p.draw(frame,width,height,look)
+        }
         if(frame is OdysseyFrame){
             val p=odyssey?:OdysseyPainter().also{new->try{new.initialize();odyssey=new}catch(ex:Exception){new.close();throw ex}}
             p.draw(frame,width,height,look)
@@ -131,7 +137,7 @@ class ScenePainter(private val preview:Boolean=false):AutoCloseable {
         }
     }
     override fun close(){
-        odyssey?.close();odyssey=null;compression?.close();compression=null;domino?.close();domino=null;stack?.close();stack=null;cube?.close();cube=null;railway?.close();railway=null;fountain?.close();fountain=null;mechanicalFountain?.close();mechanicalFountain=null;fractal?.close();fractal=null
+        terra?.close();terra=null;odyssey?.close();odyssey=null;compression?.close();compression=null;domino?.close();domino=null;stack?.close();stack=null;cube?.close();cube=null;railway?.close();railway=null;fountain?.close();fountain=null;mechanicalFountain?.close();mechanicalFountain=null;fractal?.close();fractal=null
         if(particleVbo!=0)G.glDeleteBuffers(1,intArrayOf(particleVbo),0)
         if(vao!=0)G.glDeleteVertexArrays(1,intArrayOf(vao),0)
         if(program!=0)G.glDeleteProgram(program)

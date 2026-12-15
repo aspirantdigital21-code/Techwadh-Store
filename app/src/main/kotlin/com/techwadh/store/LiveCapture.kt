@@ -53,7 +53,7 @@ object LiveCapture {
         val index=((now-j.firstNs).coerceAtLeast(0)*FPS/1_000_000_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         if(index<=j.lastIndex)return
         if(index>=FPS*3600){stop();return}
-        val id=when(frame){is SquareFrame->"recursive-squares";is ParticleFrame->"multiplication-reactor";is CubeFrame->"cube-continuum";is RailFrame->"helix-railway";is FountainFrame->"marble-fountain";is FractalFrame->"fractal-studio";is StackFrame->"stack-smash";is DominoFrame->"domino-cascade";is CompressionFrame->"chromatic-compression";is OdysseyFrame->"scale-odyssey";else->return}
+        val id=when(frame){is SquareFrame->"recursive-squares";is ParticleFrame->"multiplication-reactor";is CubeFrame->"cube-continuum";is RailFrame->"helix-railway";is FountainFrame->"marble-fountain";is FractalFrame->"fractal-studio";is StackFrame->"stack-smash";is DominoFrame->"domino-cascade";is CompressionFrame->"chromatic-compression";is OdysseyFrame->"scale-odyssey";is TerraFrame->"terra-roll";else->return}
         val layer=overlays?.takeIf{it.first==id}?.second?:TextLayers.ExportLayers(emptyList(),1f)
         if(!j.queue.offer(Sample(index,frame,look,variant,layer,if(enabled)gain else 0f))){
             j.error="Recording stopped: storage writer could not keep up";stop();return
@@ -92,6 +92,7 @@ object LiveCapture {
         when(val f=s.frame){
             is SquareFrame->{o.writeByte(1);o.writeInt(f.depth);o.writeFloat(f.fraction);o.writeInt(f.palette)}
             is ParticleFrame->{o.writeByte(2);o.writeInt(f.count);o.writeFloat(f.angle);o.writeInt(f.limit);o.writeLong(f.hits);o.writeInt(f.variant);for(x in f.packed)o.writeFloat(x)}
+            is TerraFrame->{o.writeByte(17);f.write(o)}
             is OdysseyFrame->{o.writeByte(16);f.write(o)}
             is CompressionFrame->{o.writeByte(15);f.write(o)}
             is DominoFrame->{o.writeByte(if(f.version==2)14 else 13);o.writeInt(f.variant);o.writeInt(f.parameter);o.writeDouble(f.seconds);o.writeLong(f.impacts);o.writeInt(f.tone)}
@@ -116,6 +117,7 @@ object LiveCapture {
             val frame=when(input.readUnsignedByte()){
                 1->SquareFrame(input.readInt(),input.readFloat(),input.readInt())
                 2->{val n=input.readInt();check(n in 0..ParticleReactor.CAPACITY);val a=input.readFloat();val l=input.readInt();val h=input.readLong();val p=input.readInt();ParticleFrame(n,a,l,h,FloatArray(n*3){input.readFloat()},p)}
+                17->TerraFrame.read(input)
                 16->OdysseyFrame.read(input)
                 15->CompressionFrame.read(input)
                 14->DominoFrame(input.readInt(),input.readInt(),input.readDouble(),input.readLong(),input.readInt(),2)

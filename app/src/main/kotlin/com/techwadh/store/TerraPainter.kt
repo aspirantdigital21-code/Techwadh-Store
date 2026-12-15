@@ -1,0 +1,258 @@
+package com.techwadh.store
+
+import android.graphics.*
+import android.opengl.GLES30 as G
+import android.opengl.GLUtils
+import android.opengl.Matrix
+import com.techwadh.engine.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import kotlin.math.*
+import kotlin.random.Random
+
+/** Instanced native 3D studio. Collision boxes and their kinematic transforms
+ * come from TerraTrack, the same source used by Jolt. Scenery is non-colliding. */
+class TerraPainter:AutoCloseable{
+    private data class Mesh(val vao:Int,val vbo:Int,val stream:Int,val count:Int)
+    private class Batch{
+        val data=FloatArray(14*1800);var n=0
+        fun clear(){n=0}
+        fun add(p:TerraPose,x:Float,y:Float,z:Float,c:Int,kind:Int){
+            if(n+14>data.size)return
+            for(v in floatArrayOf(p.x,p.y,p.z,x,y,z,p.qx,p.qy,p.qz,p.qw,Color.red(c)/255f,Color.green(c)/255f,Color.blue(c)/255f,kind.toFloat()))data[n++]=v
+        }
+    }
+    private data class World(val sky:Int,val land:Int,val water:Int,val rock:Int,val leaves:Int,val accent:Int,val kind:Int)
+    private val worlds=listOf(
+        World(0xffa8d1ec.toInt(),0xff567d38.toInt(),0xff55a7c5.toInt(),0xff8f9382.toInt(),0xff3e7537.toInt(),0xffff536f.toInt(),0),
+        World(0xffb9c6df.toInt(),0xff56735b.toInt(),0xff2caeb0.toInt(),0xff7f7786.toInt(),0xffdb8ab9.toInt(),0xfff6bedc.toInt(),1),
+        World(0xff8bd9ed.toInt(),0xff7aa451.toInt(),0xff2dbcc8.toInt(),0xffcbb28b.toInt(),0xff358b51.toInt(),0xffffce75.toInt(),2),
+        World(0xff9fc4e5.toInt(),0xffdce6ea.toInt(),0xff75b5ca.toInt(),0xff8c9eac.toInt(),0xff386b63.toInt(),0xffe9f1ff.toInt(),3),
+        World(0xffe6b589.toInt(),0xffc69a60.toInt(),0xff5198a8.toInt(),0xffa65e3d.toInt(),0xff6f8a4f.toInt(),0xffffc57b.toInt(),4),
+        World(0xff161b38.toInt(),0xff292d48.toInt(),0xff302758.toInt(),0xff384660.toInt(),0xff426da9.toInt(),0xffe354ed.toInt(),5),
+        World(0xffb9d5e9.toInt(),0xff779e6b.toInt(),0xff50b5ca.toInt(),0xff8c8d9b.toInt(),0xff609b76.toInt(),0xffe4a6d0.toInt(),6),
+        World(0xff090f25.toInt(),0xff31364c.toInt(),0xff263b62.toInt(),0xff56596b.toInt(),0xff697caf.toInt(),0xff77caff.toInt(),7))
+    private val batches=Array(4){Batch()};private val meshes=arrayOfNulls<Mesh>(4)
+    private val scratch=ByteBuffer.allocateDirect(14*1800*4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+    private val view=FloatArray(16);private val projection=FloatArray(16);private val vp=FloatArray(16)
+    private var program=0;private var textProgram=0;private var textVao=0;private var texture=0
+    private var bitmap:Bitmap?=null;private var token=""
+    private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL);textAlign=Paint.Align.CENTER}
+    private var track:TerraTrack?=null;private var trackKey=""
+    private fun shader(type:Int,src:String):Int{
+        val s=G.glCreateShader(type);G.glShaderSource(s,src);G.glCompileShader(s)
+        val a=IntArray(1);G.glGetShaderiv(s,G.GL_COMPILE_STATUS,a,0);if(a[0]==0){val msg=G.glGetShaderInfoLog(s);G.glDeleteShader(s);error(msg)};return s
+    }
+    private fun link(v:String,f:String):Int{
+        val vs=shader(G.GL_VERTEX_SHADER,v);val fs=try{shader(G.GL_FRAGMENT_SHADER,f)}catch(e:Exception){G.glDeleteShader(vs);throw e}
+        val p=G.glCreateProgram();G.glAttachShader(p,vs);G.glAttachShader(p,fs);G.glLinkProgram(p);G.glDeleteShader(vs);G.glDeleteShader(fs)
+        val a=IntArray(1);G.glGetProgramiv(p,G.GL_LINK_STATUS,a,0);if(a[0]==0){val msg=G.glGetProgramInfoLog(p);G.glDeleteProgram(p);error(msg)};return p
+    }
+    private fun mesh(kind:Int):Mesh{
+        val data=ArrayList<Float>()
+        fun vertex(x:Float,y:Float,z:Float,nx:Float,ny:Float,nz:Float){for(v in floatArrayOf(x,y,z,nx,ny,nz))data.add(v)}
+        fun tri(a:FloatArray,b:FloatArray,c:FloatArray,n:FloatArray?=null){for(p in listOf(a,b,c)){val q=n?:p;vertex(p[0],p[1],p[2],q[0],q[1],q[2])}}
+        if(kind==0){
+            for(axis in 0..2)for(sign in listOf(-1f,1f)){
+                val n=FloatArray(3);n[axis]=sign
+                fun p(a:Float,b:Float)=FloatArray(3).also{it[axis]=sign;it[(axis+1)%3]=a;it[(axis+2)%3]=b}
+                val a=p(-1f,-1f);val b=p(1f,-1f);val c=p(1f,1f);val d=p(-1f,1f)
+                tri(a,b,c,n);tri(a,c,d,n)
+            }
+        }else if(kind==1||kind==3){
+            fun p(a:Double,b:Double)=floatArrayOf((sin(a)*cos(b)).toFloat(),cos(a).toFloat(),(sin(a)*sin(b)).toFloat())
+            val lat=if(kind==3)24 else 10;val lon=if(kind==3)40 else 16
+            for(i in 0 until lat)for(j in 0 until lon){
+                val a=p(PI*i/lat,2*PI*j/lon);val b=p(PI*(i+1)/lat,2*PI*j/lon);val c=p(PI*(i+1)/lat,2*PI*(j+1)/lon);val d=p(PI*i/lat,2*PI*(j+1)/lon)
+                tri(a,b,c);tri(a,c,d)
+            }
+        }else{
+            for(j in 0 until 16){val a=2*PI*j/16;val b=2*PI*(j+1)/16
+                val p=floatArrayOf(cos(a).toFloat(),-1f,sin(a).toFloat());val q=floatArrayOf(cos(b).toFloat(),-1f,sin(b).toFloat());val top=floatArrayOf(0f,1f,0f)
+                val n=floatArrayOf(cos((a+b)/2).toFloat(),.5f,sin((a+b)/2).toFloat())
+                tri(p,q,top,n);tri(q,p,floatArrayOf(0f,-1f,0f),floatArrayOf(0f,-1f,0f))
+            }
+        }
+        val n=IntArray(1);G.glGenVertexArrays(1,n,0);val vao=n[0];G.glGenBuffers(1,n,0);val vbo=n[0]
+        G.glBindVertexArray(vao);G.glBindBuffer(G.GL_ARRAY_BUFFER,vbo)
+        val b=ByteBuffer.allocateDirect(data.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer();for(v in data)b.put(v);b.flip()
+        G.glBufferData(G.GL_ARRAY_BUFFER,data.size*4,b,G.GL_STATIC_DRAW)
+        for(i in 0..1){G.glEnableVertexAttribArray(i);G.glVertexAttribPointer(i,3,G.GL_FLOAT,false,24,i*12)}
+        G.glGenBuffers(1,n,0);val stream=n[0];G.glBindBuffer(G.GL_ARRAY_BUFFER,stream)
+        G.glBufferData(G.GL_ARRAY_BUFFER,14*1800*4,null,G.GL_DYNAMIC_DRAW)
+        val sizes=intArrayOf(3,3,4,3,1);val offsets=intArrayOf(0,12,24,40,52)
+        for(i in sizes.indices){G.glEnableVertexAttribArray(i+2);G.glVertexAttribPointer(i+2,sizes[i],G.GL_FLOAT,false,56,offsets[i]);G.glVertexAttribDivisor(i+2,1)}
+        G.glBindVertexArray(0);G.glBindBuffer(G.GL_ARRAY_BUFFER,0)
+        return Mesh(vao,vbo,stream,data.size/6)
+    }
+    fun initialize(){
+        program=link(VERTEX,FRAGMENT);textProgram=link(TEXT_VERTEX,TEXT_FRAGMENT)
+        for(i in meshes.indices)meshes[i]=mesh(i)
+        val a=IntArray(1);G.glGenVertexArrays(1,a,0);textVao=a[0];G.glGenTextures(1,a,0);texture=a[0]
+        G.glBindTexture(G.GL_TEXTURE_2D,texture)
+        G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_MIN_FILTER,G.GL_LINEAR);G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_MAG_FILTER,G.GL_LINEAR)
+        G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_WRAP_S,G.GL_CLAMP_TO_EDGE);G.glTexParameteri(G.GL_TEXTURE_2D,G.GL_TEXTURE_WRAP_T,G.GL_CLAMP_TO_EDGE)
+    }
+    private fun color(a:Int,b:Int,t:Float)=Color.rgb((Color.red(a)+(Color.red(b)-Color.red(a))*t).toInt(),(Color.green(a)+(Color.green(b)-Color.green(a))*t).toInt(),(Color.blue(a)+(Color.blue(b)-Color.blue(a))*t).toInt())
+    private fun box(x:Float,y:Float,z:Float,hx:Float,hy:Float,hz:Float,c:Int,k:Int=0)=batches[0].add(TerraPose(x,y,z),hx,hy,hz,c,k)
+    private fun sphere(x:Float,y:Float,z:Float,hx:Float,hy:Float,hz:Float,c:Int,k:Int=0)=batches[1].add(TerraPose(x,y,z),hx,hy,hz,c,k)
+    private fun cone(x:Float,y:Float,z:Float,hx:Float,hy:Float,hz:Float,c:Int)=batches[2].add(TerraPose(x,y,z),hx,hy,hz,c,0)
+    private fun scenery(world:World,z:Float,quality:Int){
+        val chunk=floor(z/20f).toInt()
+        for(i in chunk-2..chunk+5){
+            val center=i*20f+10f;val rng=Random(i*317+world.kind*149)
+            if(world.kind in listOf(2,6,7)){
+                box(0f,-10.5f,center,55f,.25f,10f,world.water,3)
+                for(side in listOf(-1,1)){val x=side*(14f+rng.nextFloat()*17);sphere(x,-8.5f,center,8f,3.5f,9f,world.rock);sphere(x,-6.4f,center,7.3f,1.4f,8f,world.land)}
+            }else{
+                box(0f,-8f,center,64f,.30f,10f,world.land,3)
+                for(side in listOf(-1,1)){val x=side*(25f+rng.nextFloat()*15);cone(x,-1.5f,center,9f,7.5f,11f,world.rock)}
+            }
+            val count=if(quality==0)3 else if(quality==1)6 else 10
+            for(j in 0 until count){
+                val x=(if(j%2==0)-1 else 1)*(6f+rng.nextFloat()*25);val pz=center-9+rng.nextFloat()*18;val h=1.9f+rng.nextFloat()*2.8f
+                if(world.kind==5){box(x,-7+h*.9f,pz,.9f,h*1.7f,.9f,world.rock);box(x,-6+h*2.4f,pz,.93f,.055f,.93f,world.accent,2)}
+                else if(world.kind==7){sphere(x,-6.8f,pz,1.3f,h*.6f,1.6f,world.rock)}
+                else if(world.kind==4){box(x,-7+h*.55f,pz,.23f,h*.55f,.23f,world.leaves);box(x+.45f,-7+h*.65f,pz,.45f,.15f,.15f,world.leaves)}
+                else{
+                    box(x,-7+h*.45f,pz,.17f,h*.45f,.17f,0xff795742.toInt())
+                    if(world.kind==3){for(k in 0..2)cone(x,-6+h*.5f+k*.65f,pz,h*(.55f-k*.12f),h*.57f,h*(.55f-k*.12f),world.leaves)}
+                    else {sphere(x,-6+h*.85f,pz,h*.62f,h*.58f,h*.62f,world.leaves);if(world.kind==1)sphere(x+.45f,-5.7f+h*.85f,pz+.3f,h*.42f,h*.4f,h*.42f,world.accent)}
+                }
+            }
+            if(world.kind==0||world.kind==1){
+                val petals=intArrayOf(0xffff6071.toInt(),0xffffc94f.toInt(),0xffe8a9ee.toInt(),0xfff5e8e3.toInt())
+                for(side in listOf(-1,1))for(row in 0..3){
+                    val x=side*(5f+row*2.4f);box(x,-7.57f,center,.8f,.11f,9.5f,petals[(row+i.mod(4))%4])
+                    if(quality>0)for(j in 0 until if(quality==2)12 else 5){val pz=center-9+j*18f/(if(quality==2)12 else 5);sphere(x,-7.28f,pz,.25f,.25f,.25f,petals[(row+i.mod(4))%4])}
+                }
+            }
+        }
+    }
+    fun draw(f:TerraFrame,w:Int,h:Int,look:StudioLook){
+        val d=f.design;val world=worlds[d.world]
+        val k="${d.route}:${d.size}:${f.parameter}:${f.round}"
+        if(trackKey!=k||track==null){track=TerraTrack.create(d,f.parameter,f.round);trackKey=k}
+        val t=checkNotNull(track);val b=f.ball;val z=b[2];val r=d.radius
+        for(batch in batches)batch.clear()
+        scenery(world,z,d.quality)
+        for(o in t.boxes){
+            if(abs(o.base.z-z)>115)continue
+            val p=o.pose(f.seconds)
+            val c=when(o.material){0->0xffa7b1b7.toInt();1->0xff77828a.toInt();2->world.accent;3->0xffcfad67.toInt();4->0xffe5bb55.toInt();5->0xff668da0.toInt();else->0xffdae3de.toInt()}
+            batches[0].add(p,o.hx,o.hy,o.hz,c,if(o.material==6)5 else if(o.material==4)6 else if(o.material==0||o.material==5)4 else 0)
+            if(o.motion==3){box(o.base.x,o.base.y+.10f,o.base.z,2.7f,.09f,.12f,0xff56636c.toInt());for(side in listOf(-1,1))box(side*2.65f,1.45f,o.base.z,.10f,1.55f,.12f,0xff56636c.toInt())}
+            if(o.material==0&&o.hz>2f&&o.base.y>-.5f&&o.base.qx==0f&&o.base.qz==0f){
+                for(side in listOf(-1,1))box(side*(o.hx-.07f),o.base.y+o.hy+.008f,o.base.z,.022f,.009f,o.hz*.98f,0xfff2f4ee.toInt())
+                if(o.base.z%48<24)box(0f,-4f,o.base.z,.23f,3.7f,.23f,world.rock)
+            }
+        }
+        val color=when(d.skin){0->0xff25343a.toInt();1->0xffb4c2d0.toInt();2->0xffca8135.toInt();3->0xff247dba.toInt();4->0xffe7e5db.toInt();else->look.first}
+        batches[3].add(TerraPose(b[0],b[1],b[2],b[3],b[4],b[5],b[6]),r,r,r,color,1)
+        // Soft approximate contact patch is rendered only when supported.
+        if(b[10]>.5f)sphere(b[0],b[1]-r+.012f,b[2],r*.80f,.012f,r*.80f,0xff42494a.toInt(),0)
+        if(f.ghost.size==3)sphere(f.ghost[0],f.ghost[1],f.ghost[2],r*.85f,r*.85f,r*.85f,0xff81d9ed.toInt(),2)
+        val sky=world.sky
+        G.glEnable(G.GL_DEPTH_TEST);G.glDepthMask(true);G.glDisable(G.GL_CULL_FACE);G.glDisable(G.GL_BLEND)
+        G.glClearColor(Color.red(sky)/255f,Color.green(sky)/255f,Color.blue(sky)/255f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT or G.GL_DEPTH_BUFFER_BIT)
+        val x=f.camera[0];val y=f.camera[1];val pz=f.camera[2]
+        val speed=hypot(b[7],b[9]);val airborne=b[10]<.5f&&b[1]>1.1f
+        val cam=if(d.camera==4){if(airborne)2 else 0}else d.camera
+        val distance=if(airborne)11f else 8.5f+speed*.16f
+        val eye=when(cam){1->floatArrayOf(x+3.5f,y+16f,pz-7f);2->floatArrayOf(x+10f,y+5.3f,pz-3.5f);3->floatArrayOf(x+1f,y+4.1f,pz+distance);else->floatArrayOf(x*.75f,y+4.6f,pz-distance)}
+        val targetZ=pz+if(cam==3)-1.8f else if(cam==2)2f else 4f
+        Matrix.setLookAtM(view,0,eye[0],eye[1],eye[2],x*.6f,y*.70f,targetZ,0f,1f,0f)
+        Matrix.perspectiveM(projection,0,if(w<h)61f else 48f,w.toFloat()/h.coerceAtLeast(1),.15f,160f);Matrix.multiplyMM(vp,0,projection,0,view,0)
+        G.glUseProgram(program);G.glUniformMatrix4fv(G.glGetUniformLocation(program,"uVP"),1,false,vp,0)
+        G.glUniform3f(G.glGetUniformLocation(program,"uEye"),eye[0],eye[1],eye[2])
+        G.glUniform3f(G.glGetUniformLocation(program,"uFog"),Color.red(sky)/255f,Color.green(sky)/255f,Color.blue(sky)/255f)
+        G.glUniform1i(G.glGetUniformLocation(program,"uWorld"),d.world);G.glUniform1i(G.glGetUniformLocation(program,"uStyle"),look.style)
+        for(i in batches.indices){
+            val batch=batches[i];if(batch.n==0)continue;val m=checkNotNull(meshes[i]);scratch.clear();scratch.put(batch.data,0,batch.n);scratch.flip()
+            G.glBindVertexArray(m.vao);G.glBindBuffer(G.GL_ARRAY_BUFFER,m.stream);G.glBufferSubData(G.GL_ARRAY_BUFFER,0,batch.n*4,scratch)
+            G.glDrawArraysInstanced(G.GL_TRIANGLES,0,m.count,batch.n/14)
+        }
+        G.glBindVertexArray(0);G.glBindBuffer(G.GL_ARRAY_BUFFER,0);G.glDisable(G.GL_DEPTH_TEST)
+        hud(f,w,h)
+    }
+    private fun hud(f:TerraFrame,w:Int,h:Int){
+        val bw=min(640,w.coerceAtLeast(1));val bh=(bw.toDouble()*h/w.coerceAtLeast(1)).roundToInt().coerceIn(1,1440)
+        val fresh=bitmap?.width!=bw||bitmap?.height!=bh
+        if(fresh){bitmap?.recycle();bitmap=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888);token=""}
+        val k="${f.variant}:${f.checkpoint}:${f.status}:${f.attempts}:${f.automatic}:${(hypot(f.ball[7],f.ball[9])*3.6).toInt()}:${f.round}"
+        val b=checkNotNull(bitmap);G.glActiveTexture(G.GL_TEXTURE0);G.glBindTexture(G.GL_TEXTURE_2D,texture)
+        if(token!=k){
+            token=k;b.eraseColor(Color.TRANSPARENT);val c=Canvas(b);val scale=min(bw/480f,bh/400f);c.scale(scale,scale);val W=bw/scale;val H=bh/scale
+            fun text(s:String,x:Float,y:Float,size:Float,col:Int=Color.WHITE){paint.color=col;paint.textSize=size;c.drawText(s,x,y,paint)}
+            paint.color=0xcd162532.toInt();c.drawRoundRect(W*.08f,12f,W*.92f,80f,15f,15f,paint)
+            text(TerraDesign.choices[0][f.design.world]+" · "+if(f.automatic)"AUTO" else "MANUAL",W*.5f,32f,14f)
+            text(f.label,W*.5f,55f,16f)
+            paint.color=0xff51616d.toInt();c.drawRoundRect(W*.16f,66f,W*.84f,72f,3f,3f,paint)
+            paint.color=0xffb0e872.toInt();c.drawRoundRect(W*.16f,66f,W*(.16f+.68f*(f.checkpoint+1)/TerraDesign.lengths[f.parameter]),72f,3f,3f,paint)
+            if(f.status!=0){paint.color=0xe5162532.toInt();c.drawRoundRect(W*.10f,H*.43f,W*.9f,H*.58f,18f,18f,paint);text(if(f.status==2)"COURSE COMPLETE" else "CHECKPOINT RETRY",W*.5f,H*.49f,22f,0xffd8f6bb.toInt());text("Attempt "+f.attempts,W*.5f,H*.54f,14f)}
+            if(fresh)GLUtils.texImage2D(G.GL_TEXTURE_2D,0,b,0)else GLUtils.texSubImage2D(G.GL_TEXTURE_2D,0,0,0,b)
+        }
+        G.glUseProgram(textProgram);G.glUniform1i(G.glGetUniformLocation(textProgram,"uImage"),0);G.glBindVertexArray(textVao)
+        G.glEnable(G.GL_BLEND);G.glBlendFunc(G.GL_ONE,G.GL_ONE_MINUS_SRC_ALPHA);G.glDrawArrays(G.GL_TRIANGLE_STRIP,0,4);G.glDisable(G.GL_BLEND);G.glBindVertexArray(0)
+    }
+    override fun close(){
+        for(m in meshes.filterNotNull()){G.glDeleteVertexArrays(1,intArrayOf(m.vao),0);G.glDeleteBuffers(2,intArrayOf(m.vbo,m.stream),0)}
+        meshes.fill(null);if(textVao!=0)G.glDeleteVertexArrays(1,intArrayOf(textVao),0);if(texture!=0)G.glDeleteTextures(1,intArrayOf(texture),0)
+        if(program!=0)G.glDeleteProgram(program);if(textProgram!=0)G.glDeleteProgram(textProgram);textVao=0;texture=0;program=0;textProgram=0;bitmap?.recycle();bitmap=null
+    }
+    companion object{
+        private val VERTEX="""
+            #version 300 es
+            precision highp float;
+            precision highp int;
+            layout(location=0) in vec3 aPos;
+            layout(location=1) in vec3 aNormal;
+            layout(location=2) in vec3 iPos;
+            layout(location=3) in vec3 iScale;
+            layout(location=4) in vec4 iQuat;
+            layout(location=5) in vec3 iColor;
+            layout(location=6) in float iKind;
+            uniform mat4 uVP;
+            out vec3 vWorld,vNormal,vLocal,vColor;
+            flat out int vKind;
+            vec3 rot(vec3 p,vec4 q){return p+2.*cross(q.xyz,cross(q.xyz,p)+q.w*p);}
+            void main(){vWorld=iPos+rot(aPos*iScale,iQuat);vNormal=normalize(rot(aNormal/max(iScale,vec3(.001)),iQuat));vLocal=aPos;vColor=iColor;vKind=int(iKind+.5);gl_Position=uVP*vec4(vWorld,1.);}
+        """.trimIndent()
+        private val FRAGMENT="""
+            #version 300 es
+            precision highp float;
+            precision highp int;
+            in vec3 vWorld,vNormal,vLocal,vColor;flat in int vKind;
+            uniform vec3 uEye,uFog;uniform int uWorld,uStyle;
+            out vec4 frag;
+            void main(){
+                vec3 n=normalize(vNormal);vec3 eye=normalize(uEye-vWorld);vec3 l=normalize(vec3(-.5,.9,-.32));
+                vec3 c=vColor;float diff=max(0.,dot(n,l));float spec=pow(max(0.,dot(n,normalize(l+eye))),uStyle==1?12.:45.);
+                if(vKind==1){
+                    vec3 p=normalize(vLocal);float a=atan(p.z,p.x);float stripe=pow(abs(sin(a*5.+p.y*9.)),19.);
+                    float cells=step(.25,fract(p.y*13.+.5))*step(.15,fract(a*6.));
+                    c=mix(c,vec3(.63,.92,.24),stripe*cells*.95);spec*=1.7;
+                }else if(vKind==3){c*=.91+.09*sin(vWorld.x*1.7)*sin(vWorld.z*.9);}
+                else if(vKind==4){float fine=fract(sin(dot(floor(vWorld*48.),vec3(17.,73.,41.)))*43758.5);c*=.94+.08*fine;}
+                else if(vKind==5){c=mix(vec3(.15),vec3(.94),mod(floor(vWorld.x*2.)+floor(vWorld.z*2.),2.));}
+                else if(vKind==6){c=mix(c,vec3(.18),step(.5,fract(vWorld.z*1.5)));}
+                vec3 color=c*(.42+.58*diff)+vec3(.29)*spec;
+                if(vKind==2||uWorld==5&&vKind==6)color+=c*.45;
+                float fog=smoothstep(35.,140.,length(uEye-vWorld));color=mix(color,uFog,fog);
+                frag=vec4(clamp(color,0.,1.),1.);
+            }
+        """.trimIndent()
+        private val TEXT_VERTEX="""
+            #version 300 es
+            out vec2 uv;
+            void main(){vec2 p=vec2(float(gl_VertexID&1),float((gl_VertexID>>1)&1));uv=vec2(p.x,1.-p.y);gl_Position=vec4(p*2.-1.,0.,1.);}
+        """.trimIndent()
+        private val TEXT_FRAGMENT="""
+            #version 300 es
+            precision mediump float;
+            in vec2 uv;uniform sampler2D uImage;out vec4 frag;
+            void main(){frag=texture(uImage,uv);}
+        """.trimIndent()
+    }
+}

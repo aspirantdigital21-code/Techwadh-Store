@@ -18,7 +18,7 @@ jobs:
   release:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
       BUILD_NUMBER: ${{ inputs.build_number }}
@@ -85,10 +85,14 @@ jobs:
               (( BUILD_NUMBER > BASH_REMATCH[1] )) || { echo "Build number already allocated or not increasing"; exit 1; }
             fi
           done <<< "$tags"$'\n'"$releases"
+      - name: Provision NDK and compile pinned Jolt host solver
+        run: bash tools/ci/prepare-terra.sh
       - name: Validate railway shaders with headless GLES3
         run: bash tools/ci/prepare-gles.sh
       - name: Compile, test, lint and assemble unsigned APK
         run: bash tools/ci/gradle-with-retry.sh --no-daemon --stacktrace -PtechwadhBuild="$BUILD_NUMBER" :engine-core:test :app:lintRelease :app:assembleRelease
+      - name: Verify native solver APK packaging and ELF alignment
+        run: python3 tools/ci/verify-terra-apk.py app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Sign and verify APK
         shell: bash
         env:

@@ -13,7 +13,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -52,7 +52,11 @@ jobs:
         run: bash -n tools/termux/install-build.sh && bash tools/termux/test-install-signer-report.sh
       - name: Test automatic signing provisioning (isolated fake GitHub)
         run: bash tools/termux/test-provision-signing.sh
+      - name: Provision NDK and compile pinned Jolt host solver
+        run: bash tools/ci/prepare-terra.sh
       - name: Validate railway shaders with headless GLES3
         run: bash tools/ci/prepare-gles.sh
       - name: Compile, test, lint and assemble internally (no distribution)
         run: bash tools/ci/gradle-with-retry.sh --no-daemon --stacktrace :engine-core:test :app:compileReleaseKotlin :app:lintRelease :app:assembleRelease
+      - name: Verify native solver APK packaging and ELF alignment
+        run: python3 tools/ci/verify-terra-apk.py app/build/outputs/apk/release/app-release-unsigned.apk

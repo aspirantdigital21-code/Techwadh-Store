@@ -549,6 +549,34 @@ for stage in range(12):
     oi("uStage",stage);stage_pixels.append(tuple(odyssey_pixel()))
 assert len(set(stage_pixels))>=8,"Odyssey material regimes did not differ"
 print("PASS: Odyssey raycasting, cut phase, 12 scale regimes and text shader link")
+# Exact TerraRoll shaders; actual draw with normalized native instance attributes.
+source=pathlib.Path("app/src/main/kotlin/com/techwadh/store/TerraPainter.kt").read_text()
+shaders=re.findall(r'"""\s*(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
+assert len(shaders)==4
+tp=compression_link(shaders[0],shaders[1]);tt=compression_link(shaders[2],shaders[3])
+bind(G,"glUseProgram",None,U)(tp)
+bind(G,"glBindVertexArray",None,U)(dvao)
+bind(G,"glViewport",None,I,I,I,I)(0,0,16,16)
+bind(G,"glUniformMatrix4fv",None,I,I,C.c_ubyte,C.POINTER(F))(loc(tp,b"uVP"),1,0,(F*16)(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1))
+bind(G,"glUniform3f",None,I,F,F,F)(loc(tp,b"uEye"),0,2,3)
+bind(G,"glUniform3f",None,I,F,F,F)(loc(tp,b"uFog"),.5,.7,.9)
+bind(G,"glUniform1i",None,I,I)(loc(tp,b"uWorld"),0)
+bind(G,"glUniform1i",None,I,I)(loc(tp,b"uStyle"),0)
+for i in range(1,7):bind(G,"glDisableVertexAttribArray",None,U)(i)
+attr(1,0,1,0,1);attr(2,0,0,0,1);attr(3,1,1,1,1);attr(4,0,0,0,1);attr(5,.4,.6,.8,1)
+bind(G,"glDisable",None,U)(0x0B71)
+terra_pixels=[]
+for k in range(7):
+    attr(6,k,0,0,1)
+    bind(G,"glClearColor",None,F,F,F,F)(0,0,0,1)
+    bind(G,"glClear",None,U)(0x4000)
+    bind(G,"glDrawArrays",None,U,I,I)(4,0,3)
+    pix=(C.c_ubyte*4)()
+    bind(G,"glReadPixels",None,I,I,I,I,U,U,P)(8,8,1,1,0x1908,0x1401,pix)
+    assert bind(G,"glGetError",U)()==0 and max(pix[:3])>10,("Terra empty render",k,list(pix))
+    terra_pixels.append(tuple(pix[:3]))
+assert len(set(terra_pixels))>=3,terra_pixels
+print("PASS: TerraRoll instanced native mesh materials and text shader link",terra_pixels)
 bind(E,"eglMakeCurrent",U,P,P,P,P)(display,None,None,None)
 bind(E,"eglDestroyContext",U,P,P)(display,ctx)
 bind(E,"eglDestroySurface",U,P,P)(display,surface)

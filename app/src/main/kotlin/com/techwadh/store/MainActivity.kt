@@ -30,6 +30,7 @@ import com.techwadh.engine.RailWorlds
 import com.techwadh.engine.DominoDesign
 import com.techwadh.engine.CompressionDesign
 import com.techwadh.engine.OdysseyDesign
+import com.techwadh.engine.TerraDesign
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -44,7 +45,7 @@ class MainActivity : Activity() {
     private var prepareToken=0L
     private fun showFrozen(){
         frozenView?.apply{setImageBitmap(FrozenPreview.bitmap);visibility=if(FrozenPreview.bitmap!=null)View.VISIBLE else View.GONE}
-        releaseStackTouch();surface?.onPause();surface?.visibility=View.INVISIBLE;StudioRuntime.setVisible(false);exportPaused=true
+        releaseStackTouch();releaseTerraTouch();surface?.onPause();surface?.visibility=View.INVISIBLE;StudioRuntime.setVisible(false);exportPaused=true
     }
     private fun resumePreview(){
         exportPaused=false;surface?.visibility=View.VISIBLE;StudioRuntime.setVisible(true);surface?.onResume();send{it.resumeClock()}
@@ -163,6 +164,12 @@ class MainActivity : Activity() {
     private var dominoDesign=DominoDesign()
     private var compressionDesign=CompressionDesign()
     private var odysseyDesign=OdysseyDesign()
+    private var terraDesign=TerraDesign()
+    private var terraRow:View?=null
+    private var terraPlayRow:View?=null
+    private var terraTouch=false
+    private var terraX=0f;private var terraY=0f
+    private var terraModeLabel:TextView?=null
     private var odysseyRow:View?=null
     private var odysseyStepRow:View?=null
     private var compressionRow:View?=null
@@ -177,13 +184,14 @@ class MainActivity : Activity() {
     private var railEngine=0
     private var railWorld=0
     private var worldRow:View?=null
-    private fun selectedVariant()=when(sceneId){"cube-continuum"->shapeDesign.encode();"helix-railway"->RailDesign(variant,railLength,railStock,railRoute,railCamera,railEngine,railWorld).encode();"domino-cascade"->dominoDesign.encode();"chromatic-compression"->compressionDesign.encode();"scale-odyssey"->odysseyDesign.encode();else->variant}
+    private fun selectedVariant()=when(sceneId){"cube-continuum"->shapeDesign.encode();"helix-railway"->RailDesign(variant,railLength,railStock,railRoute,railCamera,railEngine,railWorld).encode();"domino-cascade"->dominoDesign.encode();"chromatic-compression"->compressionDesign.encode();"scale-odyssey"->odysseyDesign.encode();"terra-roll"->terraDesign.encode();else->variant}
     private fun loadDesign(){
         val prefs=getSharedPreferences("studio",MODE_PRIVATE)
         variant=prefs.getInt("variant-"+sceneId,0).coerceIn(0,variants().lastIndex)
         railLength=prefs.getInt("rail-body-length",1).coerceIn(0,2);railStock=prefs.getInt("rail-stock",0).coerceIn(0,2)
         railRoute=prefs.getInt("rail-route-v3",1).coerceIn(RailDesign.routes.indices);railCamera=prefs.getInt("rail-camera-v3",0).coerceIn(RailDesign.cameras.indices);railEngine=prefs.getInt("rail-engine-v3",0).coerceIn(RailDesign.engines.indices)
         railWorld=prefs.getInt("rail-world-v4",0).coerceIn(0,6)
+        if(sceneId=="terra-roll"){terraDesign=runCatching{TerraDesign.decode(prefs.getInt("terra-design-v1",TerraDesign(world=variant).encode()))}.getOrDefault(TerraDesign(world=variant));variant=terraDesign.world}
         if(sceneId=="scale-odyssey"){odysseyDesign=runCatching{OdysseyDesign.decode(prefs.getInt("odyssey-design-v1",OdysseyDesign(fruit=variant).encode()))}.getOrDefault(OdysseyDesign(fruit=variant));variant=odysseyDesign.fruit}
         if(sceneId=="chromatic-compression"){compressionDesign=runCatching{CompressionDesign.decode(prefs.getInt("compression-design-v1",CompressionDesign(mode=variant).encode()))}.getOrDefault(CompressionDesign(mode=variant));variant=compressionDesign.mode}
         if(sceneId=="domino-cascade"){dominoDesign=runCatching{DominoDesign.decode(prefs.getInt("domino-design-v1",DominoDesign(path=variant).encode()))}.getOrDefault(DominoDesign(path=variant));variant=dominoDesign.path}
@@ -198,6 +206,9 @@ class MainActivity : Activity() {
             variants()[variant]+" · "+ShapeDesign.materials[shapeDesign.material]+" · "+ShapeDesign.patterns[shapeDesign.pattern]+" · "+ShapeDesign.modes[shapeDesign.mode]
             else if(sceneId=="helix-railway")(RailWorlds.get(railWorld)?.name?.plus(" · ")?:"")+RailDesign.routes[railRoute]+" · "+RailDesign.cameras[railCamera]+" · "+RailDesign.engines[railEngine]+" · "+RailDesign.lengths[railLength]+" · "+RailDesign.stocks[railStock] else "Design · "+variants()[variant]
         if(sceneId=="domino-cascade")designSummary?.text=DominoDesign.paths[dominoDesign.path]+" · "+DominoDesign.models[dominoDesign.model]+" · "+DominoDesign.modes[dominoDesign.mode]+" · "+(if(dominoDesign.mode==0)DominoDesign.scales else DominoDesign.legacyScales)[dominoDesign.scale]
+        terraRow?.visibility=if(sceneId=="terra-roll")View.VISIBLE else View.GONE
+        terraPlayRow?.visibility=if(sceneId=="terra-roll")View.VISIBLE else View.GONE
+        if(sceneId=="terra-roll"){designSummary?.text=TerraDesign.choices[0][terraDesign.world]+" · "+TerraDesign.choices[1][terraDesign.mode];terraModeLabel?.text=if(terraDesign.mode==0)"Switch to Auto" else "Switch to Manual"}
         odysseyRow?.visibility=if(sceneId=="scale-odyssey")View.VISIBLE else View.GONE
         odysseyStepRow?.visibility=if(sceneId=="scale-odyssey")View.VISIBLE else View.GONE
         if(sceneId=="scale-odyssey")designSummary?.text=odysseyDesign.spec.name+" · "+OdysseyDesign.choices[1][odysseyDesign.mode]+" · "+odysseyDesign.goal+" cuts to target"
@@ -215,7 +226,8 @@ class MainActivity : Activity() {
         if(sceneId=="cube-continuum"){
             val next=if(index==5||variant==5)ShapeDesign(index) else shapeDesign.copy(preset=index)
             applyShapeDesign(next)
-        }else if(sceneId=="scale-odyssey"){applyOdyssey(odysseyDesign.copy(fruit=index))}
+        }else if(sceneId=="terra-roll"){applyTerra(terraDesign.copy(world=index))}
+        else if(sceneId=="scale-odyssey"){applyOdyssey(odysseyDesign.copy(fruit=index))}
         else if(sceneId=="chromatic-compression"){applyCompression(compressionDesign.copy(mode=index))}
         else if(sceneId=="domino-cascade"){applyDomino(dominoDesign.copy(path=index))}
         else{
@@ -223,6 +235,22 @@ class MainActivity : Activity() {
             getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("variant-"+sceneId,index).apply()
             refreshDesign();val encoded=selectedVariant();send{it.setVariant(encoded)}
         }
+    }
+    private fun applyTerra(next:TerraDesign){
+        if(sceneId!="terra-roll"||ExportJobs.status.active||preparingExport)return
+        releaseTerraTouch()
+        terraDesign=next;variant=next.world
+        getSharedPreferences("studio",MODE_PRIVATE).edit().putInt("terra-design-v1",next.encode()).putInt("variant-"+sceneId,variant).apply()
+        refreshDesign();val encoded=next.encode();send{it.setVariant(encoded)}
+    }
+    private fun terraStudio(){
+        if(sceneId!="terra-roll"||ExportJobs.status.active||preparingExport)return
+        val d=terraDesign;val values=d.values()
+        val menu=TerraDesign.titles.indices.map{i->TerraDesign.titles[i]+" · "+TerraDesign.choices[i][values[i]]}
+        choose("TerraRoll Adventure Studio",menu,-1){i->choose(TerraDesign.titles[i],TerraDesign.choices[i],values[i]){j->applyTerra(d.option(i,j))}}
+    }
+    private fun releaseTerraTouch(){
+        if(terraTouch){terraTouch=false;StudioRuntime.terraInput(0f,0f,false,false)}
     }
     private fun applyOdyssey(next:OdysseyDesign){
         if(sceneId!="scale-odyssey"||ExportJobs.status.active||preparingExport)return
@@ -341,13 +369,13 @@ class MainActivity : Activity() {
     }
     private var volume=90
     private val squareVariants=listOf("Classic grid","Diamond mosaic","Radial bloom","Row cascade","Twist lattice")
-    private val sceneIds=listOf("recursive-squares","multiplication-reactor","cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey")
-    private val sceneNames=listOf("Recursive Squares","Multiplication Reactor","Cube Continuum","Helix Railway","Infinite Fractal Studio","Stack Smash","Infinite Domino Cascade","Chromatic Compression","Scale Odyssey")
-    private val sceneCategories=listOf("GEOMETRY / 09","PARTICLES / 07","3D / 16","RAILWAY / 08","MATHEMATICS / 17","GAME / 18","3D / 19","PHYSICS / 20","SCIENCE / 21")
+    private val sceneIds=listOf("recursive-squares","multiplication-reactor","cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey","terra-roll")
+    private val sceneNames=listOf("Recursive Squares","Multiplication Reactor","Cube Continuum","Helix Railway","Infinite Fractal Studio","Stack Smash","Infinite Domino Cascade","Chromatic Compression","Scale Odyssey","TerraRoll")
+    private val sceneCategories=listOf("GEOMETRY / 09","PARTICLES / 07","3D / 16","RAILWAY / 08","MATHEMATICS / 17","GAME / 18","3D / 19","PHYSICS / 20","SCIENCE / 21","ADVENTURE / 22")
     private fun sceneIndex()=sceneIds.indexOf(sceneId).coerceAtLeast(0)
-    private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey"->2;else->3}
+    private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey","terra-roll"->2;else->3}
     private fun parameterMax()=if(sceneId=="multiplication-reactor")6 else 4
-    private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};"helix-railway"->com.techwadh.engine.HelixRailway.profiles.map{it.name};"fractal-studio"->com.techwadh.engine.FractalRoutes.names;"stack-smash"->com.techwadh.engine.StackDesign.names;"domino-cascade"->DominoDesign.paths;"chromatic-compression"->CompressionDesign.choices[0];"scale-odyssey"->OdysseyDesign.choices[0];else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
+    private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};"helix-railway"->com.techwadh.engine.HelixRailway.profiles.map{it.name};"fractal-studio"->com.techwadh.engine.FractalRoutes.names;"stack-smash"->com.techwadh.engine.StackDesign.names;"domino-cascade"->DominoDesign.paths;"chromatic-compression"->CompressionDesign.choices[0];"scale-odyssey"->OdysseyDesign.choices[0];"terra-roll"->TerraDesign.choices[0];else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
     private var stackRow:LinearLayout?=null
     private var stackMode:TextView?=null
     private var stackTouch=false
@@ -389,6 +417,7 @@ class MainActivity : Activity() {
         if(sceneId=="multiplication-reactor")return "Particle cap  ·  "+com.techwadh.engine.ReactorProfile.caps[p]
         if(sceneId=="cube-continuum")return "Fit hold · "+com.techwadh.engine.CubeContinuum.dwells[p]+" s"
         if(sceneId=="helix-railway")return "Train length · "+com.techwadh.engine.HelixRailway.wagonCounts[p]+" wagons + locomotive"
+        if(sceneId=="terra-roll")return "Course modules · "+TerraDesign.lengths[p]
         if(sceneId=="scale-odyssey")return "Cut rate · "+OdysseyDesign.rates[p]+" / sec"
         if(sceneId=="chromatic-compression")return "Layer count · "+CompressionDesign.counts[p]
         if(sceneId=="domino-cascade")return "Object count · "+DominoDesign.counts[p]
@@ -447,6 +476,21 @@ class MainActivity : Activity() {
         }
     }
     override fun dispatchTouchEvent(event:MotionEvent):Boolean{
+        if(terraTouch){
+            when(event.actionMasked){
+                MotionEvent.ACTION_MOVE->{val dx=(event.rawX-terraX)/dp(65);val dz=(terraY-event.rawY)/dp(65);StudioRuntime.terraInput(dx.coerceIn(-1f,1f),dz.coerceIn(-1f,1f),true,false)}
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN->releaseTerraTouch()
+            }
+            return true
+        }
+        if(sceneId=="terra-roll"&&!pipMode&&!exportPaused&&!ExportJobs.status.active&&!preparingExport&&event.actionMasked==MotionEvent.ACTION_DOWN&&gestureLayers?.hitTest(event.rawX,event.rawY)!=true){
+            val v=surface;val rect=android.graphics.Rect()
+            if(v!=null&&v.getGlobalVisibleRect(rect)&&rect.contains(event.rawX.toInt(),event.rawY.toInt())&&(!collapsed||event.rawY<rect.bottom-dp(72))){
+                // Lower half of the preview is the floating drag joystick;
+                // top half and the bottom settings gesture remain available.
+                if(event.rawY>rect.centerY()){terraTouch=true;terraX=event.rawX;terraY=event.rawY;StudioRuntime.terraInput(0f,0f,true,true);return true}
+            }
+        }
         if(stackTouch){
             if(event.actionMasked==MotionEvent.ACTION_UP||event.actionMasked==MotionEvent.ACTION_CANCEL||event.actionMasked==MotionEvent.ACTION_POINTER_DOWN)releaseStackTouch()
             return true
@@ -521,8 +565,8 @@ class MainActivity : Activity() {
     private var panelUpdate:((Boolean)->Unit)?=null
     private var backgroundLabel:TextView?=null
     private fun haptic(view:View){if(haptics)view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)}
-    override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(!hasFocus)releaseStackTouch()}
-    override fun onPictureInPictureModeChanged(inPip:Boolean,newConfig:android.content.res.Configuration){super.onPictureInPictureModeChanged(inPip,newConfig);if(inPip)releaseStackTouch();pipMode=inPip;panelUpdate?.invoke(inPip||collapsed)}
+    override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(!hasFocus){releaseStackTouch();releaseTerraTouch()}}
+    override fun onPictureInPictureModeChanged(inPip:Boolean,newConfig:android.content.res.Configuration){super.onPictureInPictureModeChanged(inPip,newConfig);if(inPip){releaseStackTouch();releaseTerraTouch()};pipMode=inPip;panelUpdate?.invoke(inPip||collapsed)}
     private var sceneId="recursive-squares"
     private var parameterBar:SeekBar?=null
     private var speedBar:SeekBar?=null
@@ -718,19 +762,26 @@ class MainActivity : Activity() {
         action(odysseySteps,"Previous cut"){if(!ExportJobs.status.active&&!preparingExport){playing=true;playButton.text="Pause";send{it.odysseyCut(-1)}}}
         action(odysseySteps,"Next cut"){if(!ExportJobs.status.active&&!preparingExport){playing=true;playButton.text="Pause";send{it.odysseyCut(1)}}}
         action(odysseySteps,"Go to cut"){odysseySeek()}
+        val terraControls=row();terraRow=terraControls
+        action(terraControls,"TerraRoll · Customize"){terraStudio()}
+        action(terraControls,"Fullscreen"){collapsed=true;updatePanel(true)}
+        val terraPlay=row();terraPlayRow=terraPlay
+        terraModeLabel=action(terraPlay,"Switch to Manual"){applyTerra(terraDesign.copy(mode=if(terraDesign.mode==0)1 else 0))}
+        action(terraPlay,"Retry checkpoint"){if(!ExportJobs.status.active&&!preparingExport){playing=true;playButton.text="Pause";StudioRuntime.terraRetry()}}
+        action(terraPlay,"Controls"){AlertDialog.Builder(this).setTitle("TerraRoll controls").setMessage("Drag in the lower half of the preview: up = forward, down = reverse, left/right = steer. Hold without moving to brake. Release in Manual to decelerate; in Auto release returns control to the pilot. In fullscreen the bottom edge still opens settings. Use Retry checkpoint after a fall.").setPositiveButton("OK",null).show()}
         refreshDesign()
         library.setOnClickListener{
-            choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum","08 · Helix Railway","17 · Infinite Fractal Studio","18 · Stack Smash","19 · Infinite Domino Cascade","20 · Chromatic Compression","21 · Scale Odyssey"),sceneIndex()){i->
+            choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum","08 · Helix Railway","17 · Infinite Fractal Studio","18 · Stack Smash","19 · Infinite Domino Cascade","20 · Chromatic Compression","21 · Scale Odyssey","22 · TerraRoll"),sceneIndex()){i->
                 val id=sceneIds[i]
                 if(id!=sceneId){
-                    sceneId=id;prefs.edit().putString("scene",id).apply()
+                    releaseTerraTouch();sceneId=id;prefs.edit().putString("scene",id).apply()
                     applyLook(look.copy(backdrop=if(id=="stack-smash")prefs.getInt("stack-backdrop-v2",prefs.getInt("backdrop",1)).coerceIn(StackScenery.names.indices)else if(id=="domino-cascade")prefs.getInt("domino-backdrop-v1",1).coerceIn(0,3)else prefs.getInt("backdrop",1).coerceIn(StudioLook.backdrops.indices)))
                     sceneTitle.text=sceneNames[i]
                     category.text=sceneCategories[i]
                     state.text="Loading scene…";playing=true;playButton.text="Pause"
                     val p=defaultParameter()
                     parameterBar?.max=parameterMax();parameterBar?.progress=p;parameterText?.text=parameterLabel(p)
-                    parameterBar?.contentDescription=when(i){0->"Maximum subdivision depth";1->"Particle limit";2->"Fit hold duration";3->"Train length";4->"Zoom rate";5->"Tower length";7->"Layer count";8->"Cut rate";else->"Object count"}
+                    parameterBar?.contentDescription=when(i){0->"Maximum subdivision depth";1->"Particle limit";2->"Fit hold duration";3->"Train length";4->"Zoom rate";5->"Tower length";7->"Layer count";8->"Cut rate";9->"Course modules";else->"Object count"}
                     speedBar?.progress=3;speedText?.text="Speed 1.0×"
                     loadDesign();val v=selectedVariant()
                     send{it.select(id);it.setVariant(v)}
@@ -856,6 +907,6 @@ class MainActivity : Activity() {
         applyLook(look)
     }
     override fun onStart(){super.onStart();activityStarted=true;if(ExportJobs.status.active)showFrozen() else resumePreview();monitor.removeCallbacks(refreshJobs);monitor.post(refreshJobs);backgroundLabel?.text=if(StudioRuntime.isBackground())"Background ON" else "Background OFF"}
-    override fun onStop(){releaseStackTouch();activityStarted=false;cancelPreparation();monitor.removeCallbacks(refreshJobs);LiveCapture.stop();surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
+    override fun onStop(){releaseStackTouch();releaseTerraTouch();activityStarted=false;cancelPreparation();monitor.removeCallbacks(refreshJobs);LiveCapture.stop();surface?.onPause();StudioRuntime.setVisible(false);super.onStop()}
     override fun onDestroy(){cancelPreparation();monitor.removeCallbacks(refreshJobs);frozenView?.setImageDrawable(null);if(!ExportJobs.status.active)FrozenPreview.bitmap=null;super.onDestroy()}
 }

@@ -39,7 +39,7 @@ object StudioRuntime {
     @Synchronized fun isBackground()=background
     @Synchronized fun setSound(value:Boolean){sound?.enabled=value;LiveCapture.setEnabled(value);updateAudio()}
     @Synchronized fun setVolume(value:Float){sound?.volume=value.coerceIn(0f,1f);LiveCapture.setGain(value)}
-    @Synchronized fun variant(value:Int){session?.variant(value);clearEvents()}
+    @Synchronized fun variant(value:Int){session?.let{it.variant(value);if(it.id=="terra-roll"&&TerraDesign.decode(value).fantasy&&it.speed>1.0)it.speed=1.0};clearEvents()}
     @Synchronized fun setLabAudio(value:Boolean){labAudio=value;updateAudio()}
     private fun updateAudio(){sound?.active=!labAudio&&!exporting&&(visible||background)}
     @Synchronized fun terraInput(x:Float,z:Float,active:Boolean,braking:Boolean){session?.terraInput(x,z,active,braking)}
@@ -65,7 +65,7 @@ object StudioRuntime {
     @Synchronized fun stackAuto(value:Boolean){session?.stackAuto(value)}
     @Synchronized fun stackAutomatic()=session?.stackAutomatic()?:false
     @Synchronized fun play(value:Boolean){session?.playing=value;if(!value){session?.terraInput(0f,0f,false,false);session?.terraBoost(false);session?.stackInput(false);sound?.silenceRail();sound?.silenceFractal();sound?.silenceTerra()}}
-    @Synchronized fun speed(value:Double){session?.speed=value}
+    @Synchronized fun speed(value:Double){session?.let{it.speed=if((it.snapshot() as? TerraFrame)?.design?.fantasy==true)value.coerceAtMost(1.0)else value}}
     @Synchronized fun parameter(value:Int){session?.parameter(value);parameter=value;clearEvents()}
     @Synchronized fun reset(){session?.reset();clearEvents()}
     @Synchronized fun select(id:String){val s=checkNotNull(session);if(s.id!=id){s.switchTo(id);parameter=initialParameter(id);clearEvents()}}

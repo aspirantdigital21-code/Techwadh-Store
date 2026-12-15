@@ -87,7 +87,7 @@ class SquaresRenderer(initialId:String, private val report: (String, String, Str
         try{painter?.draw(frame,width,height,look,variant)?:run{G.glClearColor(0.025f,0.04f,0.075f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}}catch(e:Exception){failure="Renderer error: "+e.message;G.glDisable(G.GL_DEPTH_TEST);G.glClearColor(0.025f,0.04f,0.075f,1f);G.glClear(G.GL_COLOR_BUFFER_BIT)}
         val submitEnd=System.nanoTime()
         if(failure.isEmpty()&&painter!=null)LiveCapture.offer(frame,look,variant,now)
-        if(frame is StackFrame){simMs+=(simEnd-simStart)/1e6;submitMs+=(submitEnd-simEnd)/1e6;captureMs+=(System.nanoTime()-submitEnd)/1e6;stageSamples++}
+        if(frame is StackFrame||frame is TerraFrame){simMs+=(simEnd-simStart)/1e6;submitMs+=(submitEnd-simEnd)/1e6;captureMs+=(System.nanoTime()-submitEnd)/1e6;stageSamples++}
         still.getAndSet(null)?.let{request->
             val result=runCatching{check(failure.isEmpty()){failure};FrozenPreview.render(checkNotNull(painter),frame,look,variant,request.w,request.h)}
             request.callback(result)

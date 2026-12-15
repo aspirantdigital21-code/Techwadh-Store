@@ -96,7 +96,7 @@ class ScenePainter(private val preview:Boolean=false):AutoCloseable {
             G.glBindVertexArray(0)
         }
         if(frame is TerraFrame){
-            val p=terra?:TerraPainter().also{new->try{new.initialize();terra=new}catch(ex:Exception){new.close();throw ex}}
+            val p=terra?:TerraPainter(preview).also{new->try{new.initialize();terra=new}catch(ex:Exception){new.close();throw ex}}
             p.draw(frame,width,height,look)
         }
         if(frame is OdysseyFrame){

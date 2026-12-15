@@ -172,6 +172,86 @@ class TerraSceneTest {
             }finally{TerraNative.destroy(h)}
         }
     }
+    @Test fun stableCreatureBoundsAndStreamOverlap(){
+        val d=TerraDesign(course=2,chaos=5,studio=1,ultimate=true)
+        for(route in 0..5)for(origin in 0..12 step 3){
+            val a=TerraTrack.create(d.copy(route=route),0,0,origin,true)
+            val b=TerraTrack.create(d.copy(route=route),0,0,origin+3,true)
+            val hulls=a.boxes.filter{it.material in 21..24}
+            assertTrue(hulls.all{abs(it.base.x)-it.hx>3.65f&&it.base.y-it.hy>1f})
+            val overlap=hulls.filter{it.base.z>=144f}.map{it.copy(base=it.base.copy(z=it.base.z-144f))}
+            assertEquals(overlap,b.boxes.filter{it.material in 21..24&&it.base.z<144f})
+            assertTrue(TerraTrack.create(d.copy(route=route),0,0,origin).boxes.none{it.material in 21..24})
+        }
+    }
+    @Test fun stableSkyVaultIntermediateScores(){
+        val d=TerraDesign(course=2,chaos=5,studio=1,ultimate=true)
+        val t=TerraTrack.create(d,0,0,4,true)
+        for(score in listOf(0L,4000L,12000L,60000L)){
+            val h=TerraNative.createAdvanced(t.nativeBoxes(),t.triangles(),d.radius,2f);assertTrue(h!=0L)
+            val s=FloatArray(12);val motion=FloatArray(t.moving.size*7)
+            try{
+                TerraNative.reset(h,0f,d.radius+.035f,2.5f,s)
+                var time=0.0;var peak=0f;var jumped=false;var completed=false
+                for(i in 0 until 2400){
+                    time+=1.0/120;val c=TerraPilot.command(t,d,s,time,score)
+                    if(c.jump&&!jumped&&TerraNative.jump(h,c.jumpVelocity))jumped=true
+                    t.motion(time,motion);TerraNative.step(h,1f/120,c.ax,c.az,motion,s)
+                    peak=max(peak,s[1])
+                    if(s[2]>=46f&&s[1]>-1f){completed=true;break}
+                    if(s[1]<-5f)break
+                }
+                assertTrue("Sky Vault score=$score z=${s[2]} peak=$peak",completed&&jumped&&peak>3.7f)
+            }finally{TerraNative.destroy(h)}
+        }
+    }
+    @Test fun stableDragonAttackClearance(){
+        val d=TerraDesign(course=2,chaos=5,studio=1,ultimate=true)
+        for(type in listOf(24,40)){
+            val sector=(0..3000).first{TerraChaos.type(it,5,0,true,true)==type}
+            val t=TerraTrack.create(d,0,0,sector,true)
+            val attacks=t.hazards.filter{it.base.z<48f}
+            for(score in listOf(0L,12000L,60000L)){
+                val h=TerraNative.createAdvanced(t.nativeBoxes(),t.triangles(),d.radius,2f);assertTrue(h!=0L)
+                val s=FloatArray(12);val motion=FloatArray(t.moving.size*7)
+                try{
+                    TerraNative.reset(h,0f,d.radius+.035f,2.5f,s)
+                    var time=0.0;var jumped=false;var complete=false;var clearance=100f
+                    for(i in 0 until 2400){
+                        time+=1.0/120;val c=TerraPilot.command(t,d,s,time,score)
+                        if(c.jump&&!jumped&&TerraNative.jump(h,c.jumpVelocity))jumped=true
+                        t.motion(time,motion);TerraNative.step(h,1f/120,c.ax,c.az,motion,s)
+                        for(o in attacks){val p=o.pose(time)
+                            val dx=max(0f,abs(s[0]-p.x)-o.hx);val dy=max(0f,abs(s[1]-p.y)-o.hy);val dz=max(0f,abs(s[2]-p.z)-o.hz)
+                            clearance=min(clearance,sqrt(dx*dx+dy*dy+dz*dz)-d.radius)
+                        }
+                        if(s[2]>=46f&&s[1]>-1f){complete=true;break}
+                        if(s[1]<-5f)break
+                    }
+                    assertTrue("Dragon $type score=$score clearance=$clearance z=${s[2]}",complete&&jumped&&clearance>=.015f)
+                }finally{TerraNative.destroy(h)}
+            }
+        }
+    }
+    @Test fun stableLiveStreamingRegression(){
+        for(route in listOf(0,1,3)){
+            val s=TerraScene()
+            try{
+                s.variant=TerraDesign(course=2,chaos=5,studio=1,ultimate=true,camera=4,route=route).encode();s.parameter=0;s.reset(0)
+                var previous=0L;var idle=0;var longest=0
+                repeat(14400){i->s.step(i.toLong(),1.0/120);if(i%30==0){val f=s.snapshot()
+                    assertTrue(f.stable&&f.ball.all{it.isFinite()}&&f.score>=previous);previous=f.score
+                    if(f.status==0&&hypot(hypot(f.ball[7],f.ball[8]),f.ball[9])<.5f)idle++ else idle=0
+                    longest=max(longest,idle)
+                }}
+                val f=s.snapshot();assertTrue("Route $route failed sustained progress: sector=${f.streamStart+f.checkpoint}",f.streamStart>0&&f.streamStart+f.checkpoint>=8)
+                assertTrue("Route $route stalled for ${longest*.25}s",longest<=12)
+                val bytes=ByteArrayOutputStream();DataOutputStream(bytes).use{f.writeUltimate(it)}
+                val saved=DataInputStream(ByteArrayInputStream(bytes.toByteArray())).use{TerraFrame.readStable(it)}
+                assertTrue(saved.stable);assertArrayEquals(f.ball,saved.ball,0f)
+            }finally{s.close()}
+        }
+    }
     @Test fun ultimateCaptureAndStreaming(){
         val s=TerraScene()
         try{s.variant=TerraDesign(course=2,chaos=5,studio=1,ultimate=true,camera=4).encode();s.parameter=0;s.reset(0)

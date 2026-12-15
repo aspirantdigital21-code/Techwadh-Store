@@ -67,12 +67,12 @@ data class TerraBox(val base:TerraPose,val hx:Float,val hy:Float,val hz:Float,va
     }
 }
 data class TerraModule(val type:Int,val start:Float,val phase:Float)
-class TerraTrack private constructor(val modules:List<TerraModule>,val boxes:List<TerraBox>,val streamStart:Int,val length:Float,val ribbons:List<TerraRibbon>){
+class TerraTrack private constructor(val modules:List<TerraModule>,val boxes:List<TerraBox>,val streamStart:Int,val length:Float,val ribbons:List<TerraRibbon>,val stable:Boolean){
     companion object{
         const val LENGTH=24f
         fun sectorLength(d:TerraDesign)=if(d.fantasy)48f else LENGTH
         val names=listOf("Slalom","Pendulum","Downhill / uphill","Twin rails","Moving bridge","Launch gap","Rotating bridge","Sliding gate","Narrow path","Lift transfer","Banked deck","Finish approach","Jump hurdle","Twin hurdles","Wide leap","Moving hurdle","Ice deck","Rough climb","Speed strip","S-bend deck","High bridge","Stepping gap","Swing gate","Banked slalom","Dragon fire sweep","Titan stomp","Serpent strike","Spider gate","Twin lava jumps","Mega high hurdle","Triple staggered wall","Rotating blade","Falling pillars","Ice canyon leap","Rising platform gate","Cyber laser sweep","Twin narrow islands","Dragon tail","Ancient arch maze","Volcanic mega ramp")+TerraExpansion.names+TerraUltimate.names
-        fun create(d:TerraDesign,parameter:Int,round:Int,streamStart:Int=0):TerraTrack{
+        fun create(d:TerraDesign,parameter:Int,round:Int,streamStart:Int=0,stable:Boolean=false):TerraTrack{
             require(parameter in TerraDesign.lengths.indices)
             val count=TerraDesign.lengths[parameter];val length=sectorLength(d)
             val rng=Random(d.route*887+round*127)
@@ -93,7 +93,7 @@ class TerraTrack private constructor(val modules:List<TerraModule>,val boxes:Lis
                 val phase=if(d.course==2)localRng.nextFloat()*6.28f else if(d.route==0&&round==0)0f else rng.nextFloat()*6.28f
                 m.add(TerraModule(type,s,phase))
                 if(type in listOf(64,65,67)){ribbons.add(TerraUltimate.ribbon(type,s));continue}
-                if(d.fantasy){b.addAll(TerraChaos.geometry(type,s,phase));continue}
+                if(d.fantasy){val geometry=TerraChaos.geometry(type,s,phase);b.addAll(if(stable)TerraStability.geometry(geometry,global)else geometry);continue}
                 when(type){
                     0->{flat(s,s+24);for(j in 0..1){val side=if(j==0)-1 else 1;box(side*.92f,.56f,s+9+j*8, .90f,.56f,.34f,1)}}
                     1->{flat(s,s+24);for(j in 0..1){val z=s+10+j*8;val p=phase+j*1.9f;box(0f,2.93f,z,.52f,.42f,.44f,2,3,p,1.05f,.83f);box(0f,2.93f,z,.085f,1.125f,.085f,3,4,p,1.05f,.83f)}}
@@ -122,11 +122,13 @@ class TerraTrack private constructor(val modules:List<TerraModule>,val boxes:Lis
                 }
             }
             if(d.course!=2)flat(count*LENGTH,count*LENGTH+6,2.7f,mat=6)
-            return TerraTrack(m,b,streamStart,length,ribbons)
+            return TerraTrack(m,b,streamStart,length,ribbons,stable)
         }
     }
     val finish=modules.size*length+3f
     val moving=boxes.filter{it.moving}
+    val hazards=boxes.filter{it.material==7||it.material in 10..18}
+    val sectorHazards=modules.map{m->hazards.filter{it.base.z in (m.start+10f)..(m.start+36f)}}
     val breakable=boxes.filter{it.material==20}
     fun triangles():FloatArray{val out=FloatArray(ribbons.sumOf{it.triangles.size});var i=0;for(r in ribbons){r.triangles.copyInto(out,i);i+=r.triangles.size};return out}
     // Pickups are logical sensors, never solid colliders. Stable local IDs are
@@ -176,7 +178,7 @@ data class TerraCommand(val ax:Float,val az:Float,val jump:Boolean=false,val jum
 object TerraPilot{
     /** Look-ahead lane/velocity planner. Only requests acceleration; no pose edits. */
     fun command(track:TerraTrack,d:TerraDesign,s:FloatArray,t:Double,score:Long=0):TerraCommand{
-        if(d.fantasy)return TerraChaos.command(track,d,s,t,score)
+        if(d.fantasy)return if(track.stable)TerraStability.command(track,d,s,t,score)else TerraChaos.command(track,d,s,t,score)
         val x=s[0];val z=s[2];val vx=s[7];val vz=s[9];val m=track.module(z);val local=z-m.start
         val speed=floatArrayOf(5.6f,4.6f,6.5f,7.4f)[d.personality]*(if(d.mode==3).82f else 1f)
         var target=0f;var desired=speed;var jump=false
@@ -227,13 +229,14 @@ object TerraPilot{
 }
 data class TerraFrame(val variant:Int,val parameter:Int,val round:Int,val seconds:Double,
     val ball:FloatArray,val camera:FloatArray,val checkpoint:Int,val attempts:Int,val events:Long,val cue:Int,
-    val status:Int,val automatic:Boolean,val ghost:FloatArray,val streamStart:Int=0,val score:Long=0,val distance:Long=0,val coins:Int=0,val combo:Int=1,val collected:Long=0,val energy:Float=100f,val bestScore:Long=0,val jumps:Int=0,val lives:Int=3,val rankedManual:Boolean=false,val boosting:Boolean=false,val directorBlend:Float=0f,val hudOverride:Int=-1,val bridge:FloatArray=FloatArray(0)){
+    val status:Int,val automatic:Boolean,val ghost:FloatArray,val streamStart:Int=0,val score:Long=0,val distance:Long=0,val coins:Int=0,val combo:Int=1,val collected:Long=0,val energy:Float=100f,val bestScore:Long=0,val jumps:Int=0,val lives:Int=3,val rankedManual:Boolean=false,val boosting:Boolean=false,val directorBlend:Float=0f,val hudOverride:Int=-1,val bridge:FloatArray=FloatArray(0),val stable:Boolean=false){
     val design get()=TerraDesign.decode(variant)
     val hud get()=if(hudOverride in 1..3)hudOverride else design.studio
     val label get()=(if(design.course!=0)"Score "+score+" · " else "")+when(status){1->"Fell · Retry checkpoint";2->"Course complete · "+attempts+" attempts";3->"Game over · New run";else->(if(automatic)"Auto" else "Manual")+" · "+(if(design.course==2)"Sector "+(streamStart.toLong()+checkpoint+1) else (checkpoint+1).toString()+"/"+TerraDesign.lengths[parameter])+" · "+((hypot(ball[7],ball[9])*3.6f).toInt())+" km/h"}
     fun write(o:DataOutputStream){o.writeInt(variant);o.writeInt(parameter);o.writeInt(round);o.writeDouble(seconds);for(v in ball)o.writeFloat(v);for(v in camera)o.writeFloat(v);o.writeInt(checkpoint);o.writeInt(attempts);o.writeLong(events);o.writeInt(cue);o.writeInt(status);o.writeBoolean(automatic);o.writeInt(ghost.size);for(v in ghost)o.writeFloat(v);o.writeInt(streamStart);o.writeLong(score);o.writeLong(distance);o.writeInt(coins);o.writeInt(combo);o.writeLong(collected);o.writeFloat(energy);o.writeLong(bestScore);o.writeInt(jumps);o.writeInt(lives);o.writeBoolean(rankedManual);o.writeBoolean(boosting);o.writeFloat(directorBlend)}
     fun writeUltimate(o:DataOutputStream){write(o);o.writeInt(bridge.size);for(v in bridge)o.writeFloat(v)}
     companion object{
+        fun readStable(i:DataInputStream):TerraFrame=readUltimate(i).copy(stable=true)
         fun readUltimate(i:DataInputStream):TerraFrame{val f=read(i);val n=i.readInt();require(n in 0..2048&&n%7==0);return f.copy(bridge=FloatArray(n){i.readFloat().also{require(it.isFinite())}})}
         fun read(i:DataInputStream,extended:Boolean=true):TerraFrame{val v=i.readInt();val p=i.readInt();val round=i.readInt();val t=i.readDouble();require(TerraDesign.valid(v)&&p in TerraDesign.lengths.indices&&round>=0&&t.isFinite()&&t>=0)
             val b=FloatArray(12){i.readFloat().also{require(it.isFinite())}};val c=FloatArray(3){i.readFloat().also{require(it.isFinite())}}
@@ -265,6 +268,7 @@ class TerraScene:Scene<TerraFrame>{
     var parameter=2
         set(v){require(v in TerraDesign.lengths.indices);if(v!=field){field=v;reset(0)}}
     private var d=TerraDesign();private var track=TerraTrack.create(d,parameter,0)
+    private var repairTime=0.0;private var repairUsed=false;private var sectorClock=0.0;private var watchedSector=-1L
     private var handle=0L;private val state=FloatArray(12);private val camera=FloatArray(3)
     private var bridge=FloatArray(0)
     private var motion=FloatArray(0);private var time=0.0;private var accumulator=0.0
@@ -286,7 +290,7 @@ class TerraScene:Scene<TerraFrame>{
     private fun stream(){
         val shiftModules=track.modules.size-3
         val nextStart=streamStart+shiftModules
-        val next=TerraTrack.create(d,parameter,round,nextStart)
+        val next=TerraTrack.create(d,parameter,round,nextStart,track.stable)
         val shift=shiftModules*track.length
         check(if(d.finalCourse)TerraNative.rebaseAdvanced(handle,next.nativeBoxes(time),next.triangles(),shift,state) else TerraNative.rebase(handle,next.nativeBoxes(time),shift,state)){"Native course stream failed"}
         camera[2]-=shift;bestZ-=shift;checkpoint-=shiftModules
@@ -297,7 +301,7 @@ class TerraScene:Scene<TerraFrame>{
     fun loadGhost(g:TerraGhost){if(g.seconds<bestTime){bestTime=g.seconds;best=g.points.map{it.copyOf()}}}
     private fun emit(c:Int){events++;cue=c}
     private fun open(){
-        close();track=TerraTrack.create(d,parameter,round,streamStart);motion=FloatArray(track.moving.size*7)
+        close();track=TerraTrack.create(d,parameter,round,streamStart,d.fantasy);motion=FloatArray(track.moving.size*7)
         handle=if(d.finalCourse)TerraNative.createAdvanced(track.nativeBoxes(),track.triangles(),d.radius,TerraDesign.masses[d.mass]) else TerraNative.create(track.nativeBoxes(),d.radius,TerraDesign.masses[d.mass]);check(handle!=0L){"Native TerraRoll creation failed"}
         bridge=FloatArray(track.breakable.size*7);spawn(0)
     }
@@ -305,7 +309,7 @@ class TerraScene:Scene<TerraFrame>{
         TerraNative.reset(handle,0f,d.radius+.035f,cp*track.length+2.5f,state)
         if(bridge.isNotEmpty())TerraNative.bridgePoses(handle,bridge)
         camera[0]=state[0];camera[1]=state[1];camera[2]=state[2]
-        bestZ=state[2];stuck=0.0;hold=0.0;status=0;lastContacts=state[11];jumpQueued=0.0;cooldown=0.0;boostHeld=false;boosting=false;directorBlend=0f;airTime=0.0;jumped=false;grounded=false;autoJumpKey=-1L
+        bestZ=state[2];stuck=0.0;hold=0.0;status=0;lastContacts=state[11];jumpQueued=0.0;cooldown=0.0;boostHeld=false;boosting=false;directorBlend=0f;airTime=0.0;jumped=false;grounded=false;autoJumpKey=-1L;repairTime=0.0;repairUsed=false;sectorClock=0.0;watchedSector=-1L
     }
     override fun reset(seed:Long){d=TerraDesign.decode(variant);streamStart=0;roundOffset=0;ledger=TerraScore();jumps=0;lastChaosClear=-1L;lastNearMiss=-1L;lives=initialLives();rankedManual=d.mode==0&&!d.fantasy;ghostEligible=true;round=0;time=0.0;accumulator=0.0;checkpoint=0;attempts=1;events=0;cue=0;manual=false;inputX=0f;inputZ=0f;brake=false;run.clear();best=emptyList();bestTime=Double.POSITIVE_INFINITY;runTime=0.0;ghostTimer=0.0;open()}
     fun input(x:Float,z:Float,active:Boolean,braking:Boolean=false){if(d.fantasy)return;inputX=x.coerceIn(-1f,1f);inputZ=z.coerceIn(-1f,1f);manual=active;brake=braking}
@@ -314,7 +318,7 @@ class TerraScene:Scene<TerraFrame>{
     private fun physicsTick(dt:Double){
         if(status!=0){
             hold+=dt
-            if(status==1&&automatic()&&hold>=.75)retry()
+            if(status==1&&automatic()&&hold>=(if(track.stable).15 else .75))retry()
             if(status==2&&d.mode==4&&hold>=1.2){roundOffset+=track.finish.toLong();ledger.nextRound();round=(round+1)%10000;time=0.0;checkpoint=0;attempts=1;run.clear();best=emptyList();bestTime=Double.POSITIVE_INFINITY;runTime=0.0;ghostTimer=0.0;open()}
             return
         }
@@ -322,20 +326,27 @@ class TerraScene:Scene<TerraFrame>{
         val auto=automatic()
         val rawPilot=TerraPilot.command(track,d,state,time,ledger.score)
         val pilot=if(d.finalCourse){
-            val refined=TerraUltimate.refine(handle,track,d,state,rawPilot)
+            val refined=if(track.stable)rawPilot else TerraUltimate.refine(handle,track,d,state,rawPilot)
             val moduleIndex=(state[2]/track.length).toInt().coerceIn(track.modules.indices)
             val next=track.modules.getOrNull(moduleIndex+1)
             val local=state[2]-track.modules[moduleIndex].start
             if(!refined.guided&&next?.type in listOf(64,65,67)&&local>30f)refined.copy(az=min(refined.az,((10.5f-state[9])*5f).coerceIn(-19f,19f)))else refined
         }else rawPilot
-        val cmd=if(auto)pilot else {
+        var cmd=if(auto)pilot else {
             val max=7f;val z=if(brake)0f else inputZ*max;val x=if(brake)0f else inputX*max
             val a=((x-state[7])*5f).coerceIn(-14f,14f);val b=((z-state[9])*5f).coerceIn(-14f,14f)
             if(d.mode==2&&abs(inputX)<.15f)TerraCommand(.7f*a+.3f*pilot.ax,b) else TerraCommand(a,b)
         }
         cooldown=(cooldown-dt).coerceAtLeast(0.0)
         val module=track.module(state[2]);val local=state[2]-module.start
-        val key=(streamStart.toLong()+(module.start/track.length).toLong())*4+if((module.type==13&&local>12f)||(module.type==21&&local>11f))1 else 0
+        val currentSector=streamStart.toLong()+(module.start/track.length).toLong()
+        if(currentSector!=watchedSector){watchedSector=currentSector;sectorClock=0.0;repairUsed=false;repairTime=0.0};sectorClock+=dt
+        val key=currentSector*4+if((module.type==13&&local>12f)||(module.type==21&&local>11f))1 else 0
+        if(track.stable&&auto&&!cmd.guided){
+            if(stuck>.85&&!repairUsed&&state[10]>.5f&&local in 7f..32f&&abs(state[9])<2f){repairUsed=true;repairTime=.65;autoJumpKey=-1L;cooldown=0.0}
+            if(repairTime>0){repairTime=(repairTime-dt).coerceAtLeast(0.0);cmd=TerraCommand((-state[0]*9f-state[7]*4f).coerceIn(-14f,14f),-15f)}
+            else if(repairUsed&&stuck>.85&&local in 7f..30f&&state[10]>.5f){cmd=cmd.copy(jump=true,jumpVelocity=11.8f,az=19f)}
+        }
         val ask=jumpQueued>0.0||(auto&&cmd.jump&&key!=autoJumpKey)
         if(ask&&cooldown<=0&&TerraNative.jump(handle,if(d.fantasy)cmd.jumpVelocity else 5.6f)){jumpQueued=0.0;cooldown=.62;jumps++;jumped=true;airTime=0.0;if(auto)autoJumpKey=key}
         jumpQueued=(jumpQueued-dt).coerceAtLeast(0.0)
@@ -360,9 +371,9 @@ class TerraScene:Scene<TerraFrame>{
             jumped=false;airTime=0.0
         }
         grounded=nowGround
-        if(d.expanded){val global=streamStart.toLong()+(module.start/track.length).toLong();if(global>lastNearMiss&&TerraExpansion.nearMiss(track,state,time,d.radius)){lastNearMiss=global;ledger.nearMiss();emit(1)}}
+        if(d.expanded&&(!track.stable||((time*120).toLong()%6L==0L))){val global=streamStart.toLong()+(module.start/track.length).toLong();if(global>lastNearMiss&&TerraExpansion.nearMiss(track,state,time,d.radius)){lastNearMiss=global;ledger.nearMiss();emit(1)}}
         if(d.fantasy&&nowGround&&z-module.start>37f){val global=streamStart.toLong()+(module.start/track.length).toLong();if(global>lastChaosClear){lastChaosClear=global;ledger.challenge();emit(1)}}
-        val cinematic=if(!nowGround&&state[1]>1.05f)1f else 0f;directorBlend+=(cinematic-directorBlend)*(1-exp(-dt*4)).toFloat()
+        val cinematic=if(!nowGround&&state[1]>1.05f||track.stable&&module.type in 64..65)1f else 0f;directorBlend+=(cinematic-directorBlend)*(1-exp(-dt*4)).toFloat()
         if(d.course!=0)for(p in track.pickups){
             if(abs(z-p.z)<.9f&&abs(state[0]-p.x)<.9f&&abs(state[1]-p.y)<1.0f&&ledger.collect(p.id))emit(1)
         }
@@ -370,13 +381,13 @@ class TerraScene:Scene<TerraFrame>{
         if(cp>checkpoint&&z-cp*track.length in 1.5f..5f&&state[10]>.5f&&abs(state[0])<1.8f){checkpoint=cp;ledger.checkpoint();emit(1)}
         if(state[1]<-5f||abs(state[0])>12f||z< -8f){failRun()}
         else if(d.course!=2&&z>=track.finish&&state[10]>.5f){status=2;ledger.finish();hold=0.0;emit(3);if(ghostEligible&&runTime<bestTime&&run.isNotEmpty()){bestTime=runTime;best=run.map{it.copyOf()}}}
-        if(z>bestZ+.25f){bestZ=z;stuck=0.0}else stuck+=dt
-        if(auto&&status==0&&stuck>(if(cmd.guided)12.0 else 7.0)){failRun()}
+        if(z>bestZ+.25f){bestZ=z;stuck=0.0;if(repairUsed&&repairTime==0.0&&local>34f)repairUsed=false}else if(track.stable&&cmd.guided&&hypot(hypot(state[7],state[8]),state[9])>3f)stuck=0.0 else stuck+=dt
+        if(auto&&status==0&&(stuck>(if(track.stable){if(cmd.guided)2.4 else 2.1}else if(cmd.guided)12.0 else 7.0)||track.stable&&sectorClock>18.0)){failRun()}
         if(d.course==2&&status==0&&checkpoint>=track.modules.size-2&&nowGround&&z-cp*track.length in 2f..5f)stream()
         runTime+=dt;ghostTimer+=dt
         if(ghostTimer>=.1){ghostTimer-=.1;if(d.course!=2&&run.size<6000)run.add(state.copyOfRange(0,3))}
     }
     override fun step(tick:Long,dtSeconds:Double){accumulator+=dtSeconds.coerceIn(0.0,.05);var n=0;while(accumulator>=1.0/120-1e-10&&n++<8){accumulator=(accumulator-1.0/120).coerceAtLeast(0.0);physicsTick(1.0/120)}}
-    override fun snapshot():TerraFrame{val g=best.getOrNull((runTime*10).toInt())?.copyOf()?:FloatArray(0);return TerraFrame(variant,parameter,round,time,state.copyOf(),camera.copyOf(),checkpoint,attempts,events,cue,status,automatic(),g,streamStart,ledger.score,ledger.distance,ledger.coins,ledger.combo,ledger.mask,ledger.energy,ledger.score,jumps,lives,rankedManual,boosting,directorBlend,bridge=bridge.copyOf())}
+    override fun snapshot():TerraFrame{val g=best.getOrNull((runTime*10).toInt())?.copyOf()?:FloatArray(0);return TerraFrame(variant,parameter,round,time,state.copyOf(),camera.copyOf(),checkpoint,attempts,events,cue,status,automatic(),g,streamStart,ledger.score,ledger.distance,ledger.coins,ledger.combo,ledger.mask,ledger.energy,ledger.score,jumps,lives,rankedManual,boosting,directorBlend,bridge=bridge.copyOf(),stable=track.stable)}
     override fun close(){if(handle!=0L){TerraNative.destroy(handle);handle=0L}}
 }

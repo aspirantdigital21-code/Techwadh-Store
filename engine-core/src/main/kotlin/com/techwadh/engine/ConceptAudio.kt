@@ -198,9 +198,9 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
             val end=q.start+(OdysseyAudio.duration(q.kind)*sampleRate).toInt()
             for(i in maxOf(offset,q.start) until minOf(offset+count,end))mix[i-offset]+=(OdysseyAudio.sample((i-q.start).toDouble()/sampleRate,q.kind)*q.gain).toInt()
         }
-        var sl=0;var sh=sliceCues.size
-        while(sl<sh){val mid=(sl+sh)/2;if(sliceCues[mid].start<offset-sampleRate/2)sl=mid+1 else sh=mid}
-        for(k in sl until sliceCues.size){val q=sliceCues[k];if(q.start>=offset+count)break;val end=q.start+(SliceAudio.duration(q.kind)*sampleRate).toInt();for(i in maxOf(offset,q.start) until minOf(offset+count,end))mix[i-offset]+=(SliceAudio.sample((i-q.start).toDouble()/sampleRate,q.kind)*q.gain).toInt()}
+        var sliceLow=0;var sliceHigh=sliceCues.size
+        while(sliceLow<sliceHigh){val mid=(sliceLow+sliceHigh)/2;if(sliceCues[mid].start<offset-sampleRate/2)sliceLow=mid+1 else sliceHigh=mid}
+        for(k in sliceLow until sliceCues.size){val q=sliceCues[k];if(q.start>=offset+count)break;val end=q.start+(SliceAudio.duration(q.kind)*sampleRate).toInt();for(i in maxOf(offset,q.start) until minOf(offset+count,end))mix[i-offset]+=(SliceAudio.sample((i-q.start).toDouble()/sampleRate,q.kind)*q.gain).toInt()}
         if(terraMotion.isNotEmpty()){
             var a=0;var b=terraMotion.size
             while(a<b){val m=(a+b)/2;if(terraMotion[m].start<=offset)a=m+1 else b=m}

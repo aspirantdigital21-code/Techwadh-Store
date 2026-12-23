@@ -103,7 +103,7 @@ object LiveCapture {
         when(val f=s.frame){
             is SquareFrame->{o.writeByte(1);o.writeInt(f.depth);o.writeFloat(f.fraction);o.writeInt(f.palette)}
             is ParticleFrame->{o.writeByte(2);o.writeInt(f.count);o.writeFloat(f.angle);o.writeInt(f.limit);o.writeLong(f.hits);o.writeInt(f.variant);for(x in f.packed)o.writeFloat(x)}
-            is SliceFrame->{o.writeByte(22);f.write(o)}
+            is SliceFrame->{o.writeByte(if(f.expanded)23 else 22);f.write(o)}
             is TerraFrame->{if(f.continuous){o.writeByte(21);f.writeUltimate(o)}else if(f.stable){o.writeByte(20);f.writeUltimate(o)}else if(f.design.finalCourse){o.writeByte(19);f.writeUltimate(o)}else{o.writeByte(18);f.write(o)}}
             is OdysseyFrame->{o.writeByte(16);f.write(o)}
             is CompressionFrame->{o.writeByte(15);f.write(o)}
@@ -129,6 +129,7 @@ object LiveCapture {
             val frame=when(input.readUnsignedByte()){
                 1->SquareFrame(input.readInt(),input.readFloat(),input.readInt())
                 2->{val n=input.readInt();check(n in 0..ParticleReactor.CAPACITY);val a=input.readFloat();val l=input.readInt();val h=input.readLong();val p=input.readInt();ParticleFrame(n,a,l,h,FloatArray(n*3){input.readFloat()},p)}
+                23->SliceFrame.readExpanded(input)
                 22->SliceFrame.read(input)
                 21->TerraFrame.readContinuous(input)
                 20->TerraFrame.readStable(input)

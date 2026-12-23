@@ -61,6 +61,13 @@ class SlicePainter:AutoCloseable {
         vec("uPos",x,y,z);vec("uScale",sx,sy,sz);rgb("uPeel",peel);rgb("uFlesh",flesh);rgb("uAccent",accent);G.glUniform1i(uniforms.getValue("uMaterial"),mat)
         val m=meshes.getValue(id);G.glBindVertexArray(m.vao);G.glDrawArrays(G.GL_TRIANGLES,0,m.count)
     }
+    private fun materialMesh(id:Int,slab:Int):Int{
+        val key=100+id*6+slab
+        if(!meshes.containsKey(key)){
+            if(meshes.size>=91){val old=meshes.keys.firstOrNull{it>=100};if(old!=null){val m=meshes.remove(old)!!;G.glDeleteVertexArrays(1,intArrayOf(m.vao),0);G.glDeleteBuffers(1,intArrayOf(m.vbo),0)}}
+            meshes[key]=upload(SliceProfiles.mesh(SliceCatalog.item(id),slab))
+        };return key
+    }
     private fun box(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,c:Int,mat:Int=-1)=drawMesh(-1,x,y,z,sx,sy,sz,mat,c)
     fun draw(f:SliceFrame,w:Int,h:Int,look:StudioLook){
         val theme=look.backdrop.coerceIn(0,3)
@@ -79,21 +86,23 @@ class SlicePainter:AutoCloseable {
         // Station, physical blade volume and steel edge at z=0.
         box(0f,.025f,0f,1.35f,.045f,.85f,palette[2])
         box(-1.88f,1.90f,0f,.14f,2.10f,.24f,palette[0]);box(1.88f,1.90f,0f,.14f,2.10f,.24f,palette[0]);box(0f,4.0f,0f,2.0f,.13f,.24f,palette[1],-2)
-        val next=if(SliceCatalog.material(f.index,f.collection)==SliceCatalog.blocker)f.index*SliceCatalog.spacing+1.8 else SliceCatalog.cutDistance(f.index,f.cut)
-        val previousWasCut=f.cut>1||f.index>0&&SliceCatalog.material(f.index-1,f.collection)!=SliceCatalog.blocker
+        val next=if(SliceCatalog.material(f.index,f.collection,f.expanded)==SliceCatalog.blocker)f.index*SliceCatalog.spacing+1.8 else SliceCatalog.cutDistance(f.index,f.cut)
+        val previousWasCut=f.cut>1||f.index>0&&SliceCatalog.material(f.index-1,f.collection,f.expanded)!=SliceCatalog.blocker
         val prev=if(f.cut>1)SliceCatalog.cutDistance(f.index,f.cut-1)else if(f.index>0)SliceCatalog.cutDistance(f.index-1,5)else -2.0
-        val blocking=SliceCatalog.material(f.index,f.collection)==SliceCatalog.blocker
+        val blocking=SliceCatalog.material(f.index,f.collection,f.expanded)==SliceCatalog.blocker
         fun ease(v:Double):Double{val u=v.coerceIn(0.0,1.0);return u*u*(3-2*u)}
         val drop=if(blocking)0.0 else ease(1-(next-f.travel)/.15)
         val after=if(previousWasCut)ease(1-(f.travel-prev)/.15)else 0.0
         val edge=(2.34-2.29*max(drop,after)).toFloat()
-        box(0f,edge+.55f,0f,1.28f,.55f,.055f,0xc9d5dd,-2)
+        val tool=if(f.expanded)SliceCatalog.tool(SliceCatalog.material(if(previousWasCut&&f.travel-prev<.15&&f.cut==1)max(0L,f.index-1)else f.index,f.collection,true))else -1
+        if(tool<0){box(0f,edge+.55f,0f,1.28f,.55f,.055f,0xc9d5dd,-2)
         box(0f,edge+.035f,0f,1.29f,.035f,.061f,0xf4fafc,-2)
         box(0f,edge+1.16f,0f,1.35f,.08f,.095f,0x4c5762,-2)
         box(0f,(edge+1.24f+4.0f)*.5f,0f,.10f,max(.04f,(4.0f-edge-1.24f)*.5f),.10f,palette[3],-2)
+        }else drawTool(tool,edge,f.seconds)
         val centerIndex=floor((f.travel-1.8)/SliceCatalog.spacing).toLong()
         for(i in max(0L,centerIndex-2)..centerIndex+4){
-            val matId=SliceCatalog.material(i,f.collection);val mat=SliceCatalog.items[matId]
+            val matId=SliceCatalog.material(i,f.collection,f.expanded);val mat=SliceCatalog.item(matId)
             val center=(i*SliceCatalog.spacing+1.8-f.travel).toFloat()
             if(center< -8f||center>11f)continue
             for(j in 0..5){
@@ -104,7 +113,7 @@ class SlicePainter:AutoCloseable {
                 val closest=0.0.coerceIn(SliceCatalog.boundary(j),SliceCatalog.boundary(j+1))
                 val rest=max(SliceGeometry.radius(mat.shape,closest),max(SliceGeometry.radius(mat.shape,SliceCatalog.boundary(j)),SliceGeometry.radius(mat.shape,SliceCatalog.boundary(j+1))))+.06
                 val settled=(1.05+(rest-1.05)*separation).toFloat()
-                drawMesh(mat.shape*6+j,0f,settled,center-shift,1f,1f,1f,matId,mat.peel,mat.flesh,mat.accent)
+                drawMesh(if(f.expanded)materialMesh(matId,j)else mat.shape*6+j,0f,if(f.expanded)1.05f else settled,center-shift,1f,1f,1f,matId,mat.peel,mat.flesh,mat.accent)
             }
         }
         // Bounded material particles emitted around the latest contact.
@@ -112,7 +121,7 @@ class SlicePainter:AutoCloseable {
             val eventAt=if(f.cut>1)SliceCatalog.cutDistance(f.index,f.cut-1)else SliceCatalog.cutDistance(max(0L,f.index-1),5)
             val age=(f.travel-eventAt)/f.speed
             if(age in 0.0.. .28){
-                val col=SliceCatalog.items[SliceCatalog.material(if(f.cut>1)f.index else max(0L,f.index-1),f.collection)].flesh
+                val col=SliceCatalog.item(SliceCatalog.material(if(f.cut>1)f.index else max(0L,f.index-1),f.collection,f.expanded)).flesh
                 for(i in 0..11){val a=i*2.39996;val t=age.toFloat();val x=cos(a).toFloat()*t*(1.2f+i*.09f);val y=.85f+1.9f*t-4.9f*t*t
                     val z=sin(a).toFloat()*t*1.8f-t*f.speed.toFloat();val size=.036f*(1f-t/.35f);box(x,y,z,size,size,size,col)}
             }
@@ -120,11 +129,20 @@ class SlicePainter:AutoCloseable {
         G.glBindVertexArray(0);G.glDisable(G.GL_DEPTH_TEST)
         hud(f,w,h)
     }
+    private fun drawTool(tool:Int,edge:Float,time:Double){
+        val steel=0xd8e3ea;val grip=0x52372b
+        when(tool){
+            0,1,2->{val h=if(tool==1).48f else .25f;for(j in 0..11){val x=-1.22f+j*.21f;val taper=if(tool==1)1f else (.3f+.7f*(j/11f));box(x,edge+h*taper,0f,.108f,h*taper,.035f,steel,-2)};box(1.46f,edge+.42f,0f,.32f,.13f,.12f,grip);if(tool==2)for(j in 0..18)box(-1.2f+j*.13f,edge+.025f,0f,.028f,.035f,.045f,steel,-2)}
+            3->{box(0f,edge+.025f,0f,1.35f,.018f,.018f,steel,-2);for(side in listOf(-1f,1f))box(side*1.36f,edge+.52f,0f,.055f,.52f,.055f,steel,-2);box(0f,edge+1.04f,0f,1.4f,.055f,.055f,grip)}
+            4,5->{val rad=1.15f;for(j in 0 until 32){val angle=j*2*PI/32+time*8;val x=cos(angle).toFloat()*rad;val y=sin(angle).toFloat()*rad;box(x,edge+rad+y,0f,.115f,.115f,.04f,steel,-2);box(x*.50f,edge+rad+y*.50f,0f,.19f,.19f,.035f,steel,-2)};box(0f,edge+rad,0f,.30f,.30f,.10f,grip);box(0f,edge+rad+.75f,.15f,.13f,.75f,.13f,steel,-2)}
+            else->{box(0f,edge+.035f,0f,1.34f,.035f,.045f,0x74fbe2);for(side in listOf(-1f,1f))box(side*1.42f,edge+.26f,0f,.13f,.26f,.14f,0x53677e)}
+        }
+    }
     private fun hud(f:SliceFrame,w:Int,h:Int){
         val bw=min(480,w.coerceAtLeast(1));val bh=(bw.toDouble()*h/w.coerceAtLeast(1)).roundToInt().coerceIn(1,1200)
         val fresh=bitmap?.width!=bw||bitmap?.height!=bh
         if(fresh){bitmap?.recycle();bitmap=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888);key=""}
-        val mat=SliceCatalog.items[SliceCatalog.material(f.index,f.collection)]
+        val mat=SliceCatalog.item(SliceCatalog.material(f.index,f.collection,f.expanded))
         val token="${f.score}:${f.cuts}:${f.dodges}:${f.collection}:${mat.name}:${(f.speed*10).toInt()}"
         val b=checkNotNull(bitmap);G.glActiveTexture(G.GL_TEXTURE0);G.glBindTexture(G.GL_TEXTURE_2D,texture)
         if(token!=key){
@@ -136,7 +154,7 @@ class SlicePainter:AutoCloseable {
             text("LEVEL "+f.level+"     ×"+f.combo+"     "+f.cuts+" CUTS",240f,103f,14f,0xffffd699.toInt())
             paint.color=0xd9212938.toInt();c.drawRoundRect(56f,H-92f,424f,H-28f,15f,15f,paint)
             text(if(mat.audio==4)"AUTO DODGE" else mat.name,240f,H-64f,19f)
-            text("AUTO  ·  "+f.dodges+" dodges  ·  "+(f.speed*10).toInt()/10f+" m/s",240f,H-43f,12f,0xff8de8d4.toInt())
+            text((if(f.expanded)SliceCatalog.tools[SliceCatalog.tool(SliceCatalog.material(f.index,f.collection,true))] else "AUTO")+"  ·  "+f.dodges+" dodges  ·  "+(f.speed*10).toInt()/10f+" m/s",240f,H-43f,12f,0xff8de8d4.toInt())
             if(fresh)GLUtils.texImage2D(G.GL_TEXTURE_2D,0,b,0)else GLUtils.texSubImage2D(G.GL_TEXTURE_2D,0,0,0,b)
         }
         G.glUseProgram(textProgram);G.glUniform1i(G.glGetUniformLocation(textProgram,"uImage"),0);G.glBindVertexArray(textVao)
@@ -180,7 +198,7 @@ class SlicePainter:AutoCloseable {
                     else if(uMaterial==2){c=mix(c,uAccent,pow(abs(sin(a*6.)),25.)*.8+(.8*(1.-smoothstep(.025,.1,r))));}
                     else if(uMaterial==3||uMaterial==5){float dotSeed=step(.94,grain);c=mix(c,uAccent,dotSeed*.88);}
                     else if(uMaterial==4){c=mix(c,uAccent,pow(abs(sin(r*35.)),12.)*.9);}
-                    else if(uMaterial==6||uMaterial==10||uMaterial>=12){vec3 band=.5+.5*cos(vec3(0.,2.1,4.2)+vLocal.y*9.+r*5.);c=mix(c,band,.48);c=mix(c,uAccent,pow(abs(sin(r*22.)),10.)*.55);}
+                    else if(uMaterial>=19){c=mix(c,uAccent,.22*pow(abs(sin(r*27.+vLocal.z*5.)),10.));c*=.85+.15*grain;}else if(uMaterial==6||uMaterial==10||uMaterial>=12){vec3 band=.5+.5*cos(vec3(0.,2.1,4.2)+vLocal.y*9.+r*5.);c=mix(c,band,.48);c=mix(c,uAccent,pow(abs(sin(r*22.)),10.)*.55);}
                     else if(uMaterial==9){c=mix(c,uAccent,smoothstep(.2,.4,sin(vLocal.y*38.))*.65);}
                     else if(uMaterial==11){c=mix(c,uAccent,smoothstep(.1,.35,sin(a*5.+r*3.))*.8);}
                     c*=.94+.09*grain;

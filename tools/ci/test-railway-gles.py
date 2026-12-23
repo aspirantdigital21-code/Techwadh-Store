@@ -601,7 +601,7 @@ for n,v in dict(uPos=(0.,0.,0.),uScale=(1.,1.,1.),uPeel=(.1,.5,.2),uFlesh=(.9,.3
     bind(G,"glUniform3f",None,I,F,F,F)(loc(sp,n.encode()),*v)
 attr(1,0,0,1,1);attr(2,1,0,0,1)
 slice_pixels=[]
-for k in range(19):
+for k in range(122):
     bind(G,"glUniform1i",None,I,I)(loc(sp,b"uMaterial"),k)
     bind(G,"glClear",None,U)(0x4000)
     bind(G,"glDrawArrays",None,U,I,I)(4,0,3)

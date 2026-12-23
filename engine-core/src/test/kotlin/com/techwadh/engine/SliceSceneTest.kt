@@ -45,6 +45,32 @@ class SliceSceneTest {
             }
         }
     }
+    @Test fun expandedCatalogAndCapture(){
+        assertEquals(122,SliceCatalog.expandedItems.size)
+        assertEquals(121,SliceCatalog.expandedItems.count{it.audio!=4})
+        assertEquals(7,SliceCatalog.expandedItems.indices.filter{it!=SliceCatalog.blocker}.map{SliceCatalog.tool(it)}.toSet().size)
+        for(c in 0..7){
+            val seen=(0L..1500L).map{SliceCatalog.material(it,c,true)}.toSet()
+            val expected=SliceCatalog.expandedItems.indices.filter{it==SliceCatalog.blocker||c==0||SliceCatalog.item(it).group==c}.toSet()
+            assertEquals(expected,seen)
+            val s=SliceScene(true);s.collection=c;s.reset(0)
+            repeat(72000){s.step(it.toLong(),1.0/120)}
+            val frame=s.snapshot();assertTrue(frame.expanded&&frame.cuts>1000&&frame.dodges>10)
+            assertEquals(frame.events,frame.cuts+frame.dodges)
+            val buf=ByteArrayOutputStream();DataOutputStream(buf).use{frame.write(it)}
+            assertEquals(frame,DataInputStream(ByteArrayInputStream(buf.toByteArray())).use{SliceFrame.readExpanded(it)})
+        }
+    }
+    @Test fun expandedGeometryIsFiniteAndShared(){
+        for(mat in SliceCatalog.expandedItems)for(j in 0..5){
+            val a=SliceProfiles.mesh(mat,j);assertTrue(a.all{it.isFinite()})
+            if(j<5){
+                fun cap(v:FloatArray,z:Double)=v.indices.step(7).filter{v[it+6]==1f&&abs(v[it+2]-z)<.00001}.map{listOf(v[it],v[it+1],v[it+2])}.toSet()
+                val z=SliceCatalog.boundary(j+1)
+                assertEquals(cap(a,z),cap(SliceProfiles.mesh(mat,j+1),z))
+            }
+        }
+    }
     @Test fun audioAndStudioExport(){
         val s=StudioSession("slice-forge");try{
             s.configureExport(4,5,2.0);assertEquals(1.0,s.speed,0.0)

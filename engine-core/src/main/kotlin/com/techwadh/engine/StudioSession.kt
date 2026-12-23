@@ -15,7 +15,7 @@ class StudioSession(initialId:String="recursive-squares") : AutoCloseable {
         SceneDescriptor("chromatic-compression","Chromatic Compression",1) to {CompressionScene()},
         SceneDescriptor("scale-odyssey","Scale Odyssey",1) to {OdysseyScene()},
         SceneDescriptor("terra-roll","TerraRoll",1) to {TerraContinuousScene()},
-        SceneDescriptor("slice-forge","SliceForge Infinity",1) to {SliceScene()}
+        SceneDescriptor("slice-forge","SliceForge Infinity",1) to {SliceScene(true)}
     ))
     val descriptors get()=registry.descriptors.filterNot{it.id=="marble-fountain"}
     private var active:Scene<Any>?=null

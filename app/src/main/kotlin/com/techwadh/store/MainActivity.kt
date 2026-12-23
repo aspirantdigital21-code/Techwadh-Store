@@ -273,6 +273,7 @@ class MainActivity : Activity() {
     private fun refreshDesign(){
         val single=sceneId=="terra-roll"
         for(v in listOf(parameterBar,parameterText,speedBar,speedText,commonVariantRow))v?.visibility=if(single)View.GONE else View.VISIBLE
+        if(sceneId=="slice-forge"){speedBar?.visibility=View.GONE;speedText?.visibility=View.GONE}
         speedBar?.let{bar->bar.max=if(single)3 else 7;if(single)bar.progress=3;speedText?.text=speedCaption((bar.progress+1)*.25)}
         designSummary?.text=if(sceneId=="cube-continuum"&&variant!=5)
             variants()[variant]+" · "+ShapeDesign.materials[shapeDesign.material]+" · "+ShapeDesign.patterns[shapeDesign.pattern]+" · "+ShapeDesign.modes[shapeDesign.mode]
@@ -282,6 +283,7 @@ class MainActivity : Activity() {
         terraRow?.visibility=if(sceneId=="terra-roll")View.VISIBLE else View.GONE
         terraPlayRow?.visibility=if(sceneId=="terra-roll"&&!terraDesign.fantasy)View.VISIBLE else View.GONE
         terraArcadeRow?.visibility=if(sceneId=="terra-roll"&&!terraDesign.fantasy)View.VISIBLE else View.GONE
+        if(sceneId=="slice-forge")designSummary?.text="Auto endless · "+variants()[variant]
         if(sceneId=="terra-roll")designSummary?.text="Nonstop Auto Endless · Single continuous camera"
         odysseyRow?.visibility=if(sceneId=="scale-odyssey")View.VISIBLE else View.GONE
         odysseyStepRow?.visibility=if(sceneId=="scale-odyssey")View.VISIBLE else View.GONE
@@ -444,13 +446,13 @@ class MainActivity : Activity() {
     }
     private var volume=90
     private val squareVariants=listOf("Classic grid","Diamond mosaic","Radial bloom","Row cascade","Twist lattice")
-    private val sceneIds=listOf("recursive-squares","multiplication-reactor","cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey","terra-roll")
-    private val sceneNames=listOf("Recursive Squares","Multiplication Reactor","Cube Continuum","Helix Railway","Infinite Fractal Studio","Stack Smash","Infinite Domino Cascade","Chromatic Compression","Scale Odyssey","TerraRoll")
-    private val sceneCategories=listOf("GEOMETRY / 09","PARTICLES / 07","3D / 16","RAILWAY / 08","MATHEMATICS / 17","GAME / 18","3D / 19","PHYSICS / 20","SCIENCE / 21","ADVENTURE / 22")
+    private val sceneIds=listOf("recursive-squares","multiplication-reactor","cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey","terra-roll","slice-forge")
+    private val sceneNames=listOf("Recursive Squares","Multiplication Reactor","Cube Continuum","Helix Railway","Infinite Fractal Studio","Stack Smash","Infinite Domino Cascade","Chromatic Compression","Scale Odyssey","TerraRoll","SliceForge Infinity")
+    private val sceneCategories=listOf("GEOMETRY / 09","PARTICLES / 07","3D / 16","RAILWAY / 08","MATHEMATICS / 17","GAME / 18","3D / 19","PHYSICS / 20","SCIENCE / 21","ADVENTURE / 22","CUTTING / 23")
     private fun sceneIndex()=sceneIds.indexOf(sceneId).coerceAtLeast(0)
-    private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey"->2;"terra-roll"->0;else->3}
+    private fun defaultParameter()=when(sceneId){"recursive-squares"->4;"cube-continuum","helix-railway","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey","slice-forge"->2;"terra-roll"->0;else->3}
     private fun parameterMax()=if(sceneId=="multiplication-reactor")6 else 4
-    private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};"helix-railway"->com.techwadh.engine.HelixRailway.profiles.map{it.name};"fractal-studio"->com.techwadh.engine.FractalRoutes.names;"stack-smash"->com.techwadh.engine.StackDesign.names;"domino-cascade"->DominoDesign.paths;"chromatic-compression"->CompressionDesign.choices[0];"scale-odyssey"->OdysseyDesign.choices[0];"terra-roll"->TerraDesign.choices[0];else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
+    private fun variants()=when(sceneId){"recursive-squares"->squareVariants;"cube-continuum"->com.techwadh.engine.CubeContinuum.tracks.map{it.name};"helix-railway"->com.techwadh.engine.HelixRailway.profiles.map{it.name};"fractal-studio"->com.techwadh.engine.FractalRoutes.names;"stack-smash"->com.techwadh.engine.StackDesign.names;"domino-cascade"->DominoDesign.paths;"chromatic-compression"->CompressionDesign.choices[0];"scale-odyssey"->OdysseyDesign.choices[0];"terra-roll"->TerraDesign.choices[0];"slice-forge"->com.techwadh.engine.SliceCatalog.collections;else->com.techwadh.engine.ReactorProfile.variants.map{it.title}}
     private var stackRow:LinearLayout?=null
     private var stackMode:TextView?=null
     private var stackTouch=false
@@ -485,7 +487,7 @@ class MainActivity : Activity() {
         StudioRuntime.setVolume(volume/100f)
     }
     private fun setGestureSpeed(value:Int){
-        if(sceneId=="terra-roll")return
+        if(sceneId=="terra-roll"||sceneId=="slice-forge")return
         val p=value.coerceIn(0,7);speedBar?.progress=p
         val speed=(p+1)*0.25;speedText?.text=speedCaption(speed);send{it.setSpeed(speed)}
     }
@@ -493,6 +495,7 @@ class MainActivity : Activity() {
         if(sceneId=="multiplication-reactor")return "Particle cap  ·  "+com.techwadh.engine.ReactorProfile.caps[p]
         if(sceneId=="cube-continuum")return "Fit hold · "+com.techwadh.engine.CubeContinuum.dwells[p]+" s"
         if(sceneId=="helix-railway")return "Train length · "+com.techwadh.engine.HelixRailway.wagonCounts[p]+" wagons + locomotive"
+        if(sceneId=="slice-forge")return "Cutting pace · "+listOf("Relaxed","Steady","Dynamic","Fast","Hyper")[p]
         if(sceneId=="terra-roll")return "Course modules · "+TerraDesign.lengths[p]
         if(sceneId=="scale-odyssey")return "Cut rate · "+OdysseyDesign.rates[p]+" / sec"
         if(sceneId=="chromatic-compression")return "Layer count · "+CompressionDesign.counts[p]
@@ -880,7 +883,7 @@ class MainActivity : Activity() {
         action(terraArcade,"Show / hide HUD controls"){terraOverlayEnabled=!terraOverlayEnabled;prefs.edit().putBoolean("terra-overlay-v1",terraOverlayEnabled).apply();updateTerraOverlay()}
         refreshDesign()
         library.setOnClickListener{
-            choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum","08 · Helix Railway","17 · Infinite Fractal Studio","18 · Stack Smash","19 · Infinite Domino Cascade","20 · Chromatic Compression","21 · Scale Odyssey","22 · TerraRoll"),sceneIndex()){i->
+            choose("Concept library",listOf("09 · Recursive Squares","07 · Multiplication Reactor","16 · Cube Continuum","08 · Helix Railway","17 · Infinite Fractal Studio","18 · Stack Smash","19 · Infinite Domino Cascade","20 · Chromatic Compression","21 · Scale Odyssey","22 · TerraRoll","23 · SliceForge Infinity"),sceneIndex()){i->
                 val id=sceneIds[i]
                 if(id!=sceneId){
                     releaseTerraTouch();sceneId=id;prefs.edit().putString("scene",id).apply()
@@ -895,7 +898,7 @@ class MainActivity : Activity() {
                     loadDesign();val v=selectedVariant()
                     send{it.select(id);it.setVariant(v)}
                     textLayers.load(id)
-                    if(id=="terra-roll"){collapsed=true;updatePanel(true)}
+                    if(id=="terra-roll"||id=="slice-forge"){collapsed=true;updatePanel(true)}
                 }
             }
         }

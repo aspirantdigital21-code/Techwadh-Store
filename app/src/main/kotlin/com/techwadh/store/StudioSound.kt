@@ -18,6 +18,7 @@ import com.techwadh.engine.StackAudio
 import com.techwadh.engine.DominoAudio
 import com.techwadh.engine.CompressionAudio
 import com.techwadh.engine.OdysseyAudio
+import com.techwadh.engine.SliceAudio
 import com.techwadh.engine.TerraAudio
 import com.techwadh.engine.TerraFrame
 
@@ -33,6 +34,7 @@ class StudioSound(context:Context) {
     private val dominoIds=IntArray(5)
     private val compressionIds=IntArray(16)
     private val odysseyIds=IntArray(8)
+    private val sliceIds=IntArray(5)
     private val terraIds=IntArray(4)
     private val terraMotionPool=SoundPool.Builder().setMaxStreams(1).setAudioAttributes(attrs).build()
     private val terraMotionIds=IntArray(4);private val terraMotionLoaded=HashSet<Int>()
@@ -80,6 +82,7 @@ class StudioSound(context:Context) {
         for(i in stackIds.indices){val cue=File(context.cacheDir,"stack-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(StackAudio.pcm(i),StackAudio.RATE));stackIds[i]=pool.load(cue.absolutePath,1)}
         terraMotionPool.setOnLoadCompleteListener{_,id,status->if(status==0)terraMotionLoaded.add(id)}
         for(i in terraMotionIds.indices){val loop=File(context.cacheDir,"terra-motion-v1-$i.wav");if(!loop.exists())loop.writeBytes(pcmWav(TerraAudio.motionPcm(i),TerraAudio.RATE));terraMotionIds[i]=terraMotionPool.load(loop.absolutePath,1)}
+        for(i in sliceIds.indices){val cue=File(context.cacheDir,"slice-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(SliceAudio.pcm(i),SliceAudio.RATE));sliceIds[i]=pool.load(cue.absolutePath,1)}
         for(i in terraIds.indices){val cue=File(context.cacheDir,"terra-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(TerraAudio.pcm(i),TerraAudio.RATE));terraIds[i]=pool.load(cue.absolutePath,1)}
         for(i in odysseyIds.indices){val cue=File(context.cacheDir,"odyssey-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(OdysseyAudio.pcm(i),OdysseyAudio.RATE));odysseyIds[i]=pool.load(cue.absolutePath,1)}
         for(i in compressionIds.indices){val cue=File(context.cacheDir,"compression-original-v1-$i.wav");if(!cue.exists())cue.writeBytes(pcmWav(CompressionAudio.pcm(i),CompressionAudio.RATE));compressionIds[i]=pool.load(cue.absolutePath,1)}
@@ -150,6 +153,7 @@ class StudioSound(context:Context) {
             else {terraMotionPool.setRate(terraMotionStream,m.rate.toFloat());terraMotionPool.setVolume(terraMotionStream,g,g)}
         }
     }
+    fun slice(kind:Int){handler.post{if(enabled&&active&&focus){val id=sliceIds[kind.coerceIn(0,4)];val g=volume.coerceIn(0f,1f);if(id in loaded&&g>0f)pool.play(id,g,g,1,0,1f)}}}
     fun terra(kind:Int,quiet:Boolean){
         if(!enabled||!active)return
         handler.post{

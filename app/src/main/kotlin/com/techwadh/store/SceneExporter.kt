@@ -60,7 +60,7 @@ object SceneExporter {
             display=E.eglGetDisplay(E.EGL_DEFAULT_DISPLAY);check(display!=E.EGL_NO_DISPLAY)
             check(E.eglInitialize(display,IntArray(1),0,IntArray(1),0))
             val configs=arrayOfNulls<android.opengl.EGLConfig>(1);val count=IntArray(1)
-            val attrs=intArrayOf(E.EGL_RED_SIZE,8,E.EGL_GREEN_SIZE,8,E.EGL_BLUE_SIZE,8,E.EGL_DEPTH_SIZE,if(request.scene=="cube-continuum"||request.scene=="helix-railway"||request.scene=="marble-fountain"||request.scene=="stack-smash"||request.scene=="domino-cascade"||request.scene=="terra-roll"||request.recorded!=null)16 else 0,E.EGL_RENDERABLE_TYPE,0x40,E.EGL_SURFACE_TYPE,E.EGL_WINDOW_BIT,0x3142,1,E.EGL_NONE)
+            val attrs=intArrayOf(E.EGL_RED_SIZE,8,E.EGL_GREEN_SIZE,8,E.EGL_BLUE_SIZE,8,E.EGL_DEPTH_SIZE,if(request.scene=="cube-continuum"||request.scene=="helix-railway"||request.scene=="marble-fountain"||request.scene=="stack-smash"||request.scene=="domino-cascade"||request.scene=="terra-roll"||request.scene=="slice-forge"||request.recorded!=null)16 else 0,E.EGL_RENDERABLE_TYPE,0x40,E.EGL_SURFACE_TYPE,E.EGL_WINDOW_BIT,0x3142,1,E.EGL_NONE)
             check(E.eglChooseConfig(display,attrs,0,configs,0,1,count,0)&&count[0]>0)
             val cfg=checkNotNull(configs[0])
             context=E.eglCreateContext(display,cfg,E.EGL_NO_CONTEXT,intArrayOf(E.EGL_CONTEXT_CLIENT_VERSION,3,E.EGL_NONE),0);check(context!=E.EGL_NO_CONTEXT)

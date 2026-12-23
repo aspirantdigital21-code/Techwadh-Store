@@ -44,6 +44,7 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
     private val terraCues=ArrayList<TerraCue>()
     private data class TerraMotionCue(val start:Int,val kind:Int,val phase:Double,val rate:Double,val gain:Double)
     private val terraMotion=ArrayList<TerraMotionCue>()
+    private val sliceCues=ArrayList<OdysseyCue>();private var sliceEvents=-1L
     private var terraEvents=-1L;private var terraLastNs=-100_000_000L
     private var odysseyEvents=-1L;private var odysseyLastNs=-100_000_000L
     private var compressionBreaks=-1L;private var compressionLastNs=-100_000_000L
@@ -60,9 +61,12 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
         private set
     fun observe(frame:Any,ns:Long,frameGain:Float=gain){
         require(ns>=0&&ns>=previousNs);previousNs=ns
-        val next=when(frame){is SquareFrame->1;is ParticleFrame->2;is CubeFrame->3;is RailFrame->4;is FountainFrame->5;is FractalFrame->if(frame.version>=3)6 else 0;is StackFrame->7;is DominoFrame->8;is CompressionFrame->9;is OdysseyFrame->10;is TerraFrame->11;else->0}
-        if(kind!=next){terraEvents=-1;odysseyEvents=-1;compressionBreaks=-1;stackEvents=null;lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1;kind=next}
+        val next=when(frame){is SquareFrame->1;is ParticleFrame->2;is CubeFrame->3;is RailFrame->4;is FountainFrame->5;is FractalFrame->if(frame.version>=3)6 else 0;is StackFrame->7;is DominoFrame->8;is CompressionFrame->9;is OdysseyFrame->10;is TerraFrame->11;is SliceFrame->12;else->0}
+        if(kind!=next){sliceEvents=-1;terraEvents=-1;odysseyEvents=-1;compressionBreaks=-1;stackEvents=null;lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1;kind=next}
         when(frame){
+            is SliceFrame->{
+                if(sliceEvents>=0&&frame.events>sliceEvents&&ns<totalSamples.toLong()*1_000_000_000L/sampleRate){events++;if(frameGain>0)sliceCues.add(OdysseyCue((ns*sampleRate/1_000_000_000L).toInt(),frame.cue,frameGain))};sliceEvents=frame.events
+            }
             is TerraFrame->{
                 val motion=TerraAudio.motion(frame);val start=(ns*sampleRate/1_000_000_000L).toInt();val prev=terraMotion.lastOrNull()
                 val phase=if(prev!=null&&prev.kind==motion.kind)prev.phase+(start-prev.start).toDouble()/sampleRate*prev.rate else 0.0
@@ -194,6 +198,9 @@ class ConceptAudioTimeline(seconds:Int,private val gain:Float){
             val end=q.start+(OdysseyAudio.duration(q.kind)*sampleRate).toInt()
             for(i in maxOf(offset,q.start) until minOf(offset+count,end))mix[i-offset]+=(OdysseyAudio.sample((i-q.start).toDouble()/sampleRate,q.kind)*q.gain).toInt()
         }
+        var sl=0;var sh=sliceCues.size
+        while(sl<sh){val mid=(sl+sh)/2;if(sliceCues[mid].start<offset-sampleRate/2)sl=mid+1 else sh=mid}
+        for(k in sl until sliceCues.size){val q=sliceCues[k];if(q.start>=offset+count)break;val end=q.start+(SliceAudio.duration(q.kind)*sampleRate).toInt();for(i in maxOf(offset,q.start) until minOf(offset+count,end))mix[i-offset]+=(SliceAudio.sample((i-q.start).toDouble()/sampleRate,q.kind)*q.gain).toInt()}
         if(terraMotion.isNotEmpty()){
             var a=0;var b=terraMotion.size
             while(a<b){val m=(a+b)/2;if(terraMotion[m].start<=offset)a=m+1 else b=m}

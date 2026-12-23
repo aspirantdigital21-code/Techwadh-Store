@@ -17,13 +17,14 @@ object StudioRuntime {
     private var lastHits=-1L
     private var lastCompressionBreaks=-1L
     private var lastOdysseyEvents=-1L
+    private var lastSliceEvents=-1L
     private var lastTerraEvents=-1L
     private var terraRecords:android.content.SharedPreferences?=null
     private var terraRecordKey="";private var terraBest=0L;private var terraSaved=0L;private var terraSaveAt=0L
     private var terraGhostDir:java.io.File?=null;private var terraGhostKey="";private var terraGhostSaved=Double.POSITIVE_INFINITY
     private var lastRolls=-1L;private var lastFits=-1L
-    private fun clearEvents(){terraGhostKey="";lastTerraEvents=-1;lastOdysseyEvents=-1;lastCompressionBreaks=-1;stackEvents=null;sound?.silenceRail();sound?.silenceFractal();sound?.silenceTerra();lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1}
-    private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum","helix-railway","marble-fountain","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey"->2;"terra-roll"->0;else->3}
+    private fun clearEvents(){lastSliceEvents=-1;terraGhostKey="";lastTerraEvents=-1;lastOdysseyEvents=-1;lastCompressionBreaks=-1;stackEvents=null;sound?.silenceRail();sound?.silenceFractal();sound?.silenceTerra();lastDepth=-1;lastHits=-1;lastRolls=-1;lastFits=-1}
+    private fun initialParameter(id:String)=when(id){"recursive-squares"->4;"cube-continuum","helix-railway","marble-fountain","fractal-studio","stack-smash","domino-cascade","chromatic-compression","scale-odyssey","slice-forge"->2;"terra-roll"->0;else->3}
     private var parameter=4
     data class State(val id:String,val playing:Boolean,val speed:Double,val parameter:Int)
     @Synchronized fun initialize(context:Context,id:String){
@@ -84,6 +85,7 @@ object StudioRuntime {
         }
         if(shouldAdvance&&s.playing){
             when(f){
+                is SliceFrame->{if(lastSliceEvents>=0&&f.events>lastSliceEvents)sound?.slice(f.cue);lastSliceEvents=f.events}
                 is TerraFrame->{sound?.terraMotion(f);if(lastTerraEvents>=0&&f.events>lastTerraEvents&&f.design.sound<2)sound?.terra(f.cue,f.design.sound==1);lastTerraEvents=f.events}
                 is OdysseyFrame->{if(lastOdysseyEvents>=0&&f.events>lastOdysseyEvents&&f.design.sound<2)sound?.odyssey(f.design.sound*4+f.cue);lastOdysseyEvents=f.events}
                 is CompressionFrame->{

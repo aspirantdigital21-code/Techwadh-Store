@@ -12,6 +12,7 @@ import com.techwadh.engine.FountainFrame
 import com.techwadh.engine.FractalFrame
 import com.techwadh.engine.StackFrame
 import com.techwadh.engine.DominoFrame
+import com.techwadh.engine.SliceFrame
 
 /** Cached transparent overlay texture. Canvas draws Unicode and emoji; GLES composites premultiplied alpha. */
 class ExportOverlay(private val w:Int,private val h:Int,private var snapshot:TextLayers.ExportLayers):AutoCloseable{
@@ -40,6 +41,7 @@ class ExportOverlay(private val w:Int,private val h:Int,private var snapshot:Tex
     fun draw(frame:Any,index:Int){
         if(snapshot.items.isEmpty())return
         val count=when(frame){
+            is SliceFrame->frame.label
             is SquareFrame->"${frame.count} tiles  ·  Level ${frame.depth}"
             is ParticleFrame->"${frame.count} / ${frame.limit} particles  ·  ${frame.hits} hits"
             is DominoFrame->frame.label

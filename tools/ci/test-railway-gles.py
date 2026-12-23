@@ -589,6 +589,28 @@ for k in range(10):
     pbr_pixels.append(tuple(pix[:3]))
 assert len(set(pbr_pixels))>=3 and pbr_pixels[:9]!=terra_pixels,pbr_pixels
 print("PASS: Terra GGX metallic/roughness materials",pbr_pixels)
+# Native SliceForge mesh and interior shaders.
+source=pathlib.Path("app/src/main/kotlin/com/techwadh/store/SlicePainter.kt").read_text()
+shaders=re.findall(r'"""\s*(#version 300 es.*?)"""\.trimIndent\(\)',source,re.S)
+assert len(shaders)==4
+sp=compression_link(shaders[0],shaders[1]);st=compression_link(shaders[2],shaders[3])
+bind(G,"glUseProgram",None,U)(sp)
+bind(G,"glBindVertexArray",None,U)(dvao)
+bind(G,"glUniformMatrix4fv",None,I,I,C.c_ubyte,C.POINTER(F))(loc(sp,b"uVP"),1,0,(F*16)(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1))
+for n,v in dict(uPos=(0.,0.,0.),uScale=(1.,1.,1.),uPeel=(.1,.5,.2),uFlesh=(.9,.3,.4),uAccent=(1.,.9,.6),uEye=(0.,2.,3.)).items():
+    bind(G,"glUniform3f",None,I,F,F,F)(loc(sp,n.encode()),*v)
+attr(1,0,0,1,1);attr(2,1,0,0,1)
+slice_pixels=[]
+for k in range(19):
+    bind(G,"glUniform1i",None,I,I)(loc(sp,b"uMaterial"),k)
+    bind(G,"glClear",None,U)(0x4000)
+    bind(G,"glDrawArrays",None,U,I,I)(4,0,3)
+    pix=(C.c_ubyte*4)()
+    bind(G,"glReadPixels",None,I,I,I,I,U,U,P)(8,8,1,1,0x1908,0x1401,pix)
+    assert bind(G,"glGetError",U)()==0 and max(pix[:3])>10,("SliceForge empty",k,list(pix))
+    slice_pixels.append(tuple(pix[:3]))
+assert len(set(slice_pixels))>=4,slice_pixels
+print("PASS: SliceForge native materials and text shader link",slice_pixels)
 bind(E,"eglMakeCurrent",U,P,P,P,P)(display,None,None,None)
 bind(E,"eglDestroyContext",U,P,P)(display,ctx)
 bind(E,"eglDestroySurface",U,P,P)(display,surface)
